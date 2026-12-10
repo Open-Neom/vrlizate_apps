@@ -4,6 +4,12 @@ version: 1.0.0
 homepage: https://github.com/Open-Neom/vrlizate_apps
 repository: https://github.com/Open-Neom/vrlizate_apps
 issue_tracker: https://github.com/Open-Neom/vrlizate_apps/issues
+topics:
+  - vr
+  - virtual-reality
+  - packages
+  - three-d
+  - flutter
 environment:
   sdk: ^3.10.8
   flutter: '>=3.47.0'
@@ -12,8 +18,8 @@ dependencies:
     sdk: flutter
   flutter_scene: ^0.24.3
   vector_math: ^2.2.0
-  # Legacy portable profiles require STORE local headers without descriptors.
-  archive: 4.3.0
+  # STORE-only packaging uses writeVrzStoreZip; keep SemVer range for pub.dev compatibility.
+  archive: ^4.3.0
   crypto: ^3.0.7
   http: ^1.6.0
   vrlizate_world: ^1.0.0
