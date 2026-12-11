@@ -2,11 +2,11 @@
 
 El perfil de escena VRLZ v1 es un contenedor de **datos** para el runtime `vrlizate.scene.v1` incluido en la aplicación anfitriona. Permite publicar una escena 3D en un hosting HTTPS, descargarla, validarla y abrirla sin reconstruir la aplicación. No incorpora ni ejecuta Dart, JavaScript, bibliotecas nativas o plugins descargados. El visor y sus controles ya están compilados en VRlizate Apps.
 
-Estos perfiles forman la base de `vrlizate_apps`. El perfil de escena no admite scripts, permisos, autenticación propia, animaciones, texturas, audio ni red desde la escena. El perfil NES experimental interpreta las instrucciones del cartucho dentro de un emulador incluido por el host; no ejecuta Dart descargado ni instala bibliotecas nativas. El nuevo [perfil webgame v1 beta](vrlz_webgame_v1_beta.md) permite builds web mediante un sandbox de navegador explícito del host, con recursos verificados bajo demanda; no relaja las reglas de los perfiles estáticos.
+Estos perfiles forman la base de `vrlizate_apps`. El perfil **base** de escena (`["scene.gltf2"]`) no admite scripts, permisos, autenticación propia, animaciones, texturas, audio ni red desde la escena; en SDK `1.0.0`, `VrzManifest` admite además un **perfil extendido opt-in** mediante capacidades explícitas (`scene.pbr`, `scene.ktx2`, `scene.meshopt`, `scene.animation`, `scene.lightmap`) y un mapa opcional `extensions`, sujeto a los límites del visor del host. El perfil NES interpreta las instrucciones del cartucho (iNES 1.0 / NES 2.0 multi-mapper) dentro de un emulador incluido por el host; no ejecuta Dart descargado ni instala bibliotecas nativas. El [perfil webgame v1 beta](vrlz_webgame_v1_beta.md) permite builds web mediante un sandbox de navegador explícito del host, con recursos verificados bajo demanda; no relaja las reglas de los perfiles estáticos.
 
 ## Perfiles explícitos
 
-La extensión canónica es **`.vrlz`**. El módulo `vrlizate_apps` posee el formato, el transporte y la detección; Home solo presenta la biblioteca. El lector conserva los bytes del perfil de escena original, antes llamado `.vrz`, sin migrar ni reinterpretar su manifiesto.
+La extensión canónica única es **`.vrlz`**. El módulo `vrlizate_apps` posee el formato, el transporte y la detección; Home solo presenta la biblioteca.
 
 | Tipo | formatVersion | runtime | Entradas ZIP |
 | --- | --- | --- | --- |
@@ -30,7 +30,7 @@ scene.glb
 
 El perfil de demo integrada contiene **solo `manifest.json`**; NES contiene **`manifest.json` y `game.nes`**, y retro 2.5D contiene **`manifest.json` y `level.json`**. Todas las entradas usan el método ZIP **STORE (0), sin compresión**. Se rechazan DEFLATE, ZIP64, múltiples discos, cifrado, descriptores de datos, comentarios, campos extra, enlaces simbólicos, directorios y cualquier otra entrada. Los nombres deben coincidir exactamente: no se admiten rutas, duplicados ni diferencias entre las cabeceras locales y el directorio central. Se verifica el CRC-32 de los bytes reales de cada entrada, además del SHA-256 del payload que corresponde al perfil.
 
-El tamaño máximo general del archivo completo es **32 MiB**, reducido a **128 KiB** para NES y **256 KiB** para retro 2.5D; el manifiesto de esos perfiles conserva un límite de **64 KiB**. El índice webgame tiene su propio límite de **512 KiB** para el contenedor y sus metadatos. Se procesa en memoria y nunca se extrae al sistema de archivos. El lector no usa descompresión: un ZIP comprimido pequeño no puede inflarse a un contenido arbitrariamente grande. No usa un lector que silenciosamente sustituya entradas duplicadas.
+El tamaño máximo general del archivo completo en memoria es **32 MiB** (hasta **256 MiB** en modo streaming `VrlzStreamArchive` para `vrlizate.worlds.v1`), **4 MiB + 64 KiB** para cartuchos NES multi-mapper (`VrlzNesBundle.maxBytes`) y **256 KiB** para retro 2.5D; el manifiesto de esos perfiles conserva un límite de **64 KiB**. El índice webgame tiene su propio límite de **512 KiB** para el contenedor y sus metadatos. Se procesa en memoria y nunca se extrae al sistema de archivos. El lector no usa descompresión: un ZIP comprimido pequeño no puede inflarse a un contenido arbitrariamente grande. No usa un lector que silenciosamente sustituya entradas duplicadas.
 
 SHA-256 y CRC detectan alteraciones e incoherencias; **no autentican al autor**. Cualquiera puede construir un paquete válido y sus propias sumas. HTTPS protege el transporte. Firmas, catálogo de confianza y actualizaciones verificadas requerirían otro contrato explícito.
 
@@ -244,9 +244,10 @@ Límites adicionales del validador:
 
 Se comprueban los rangos de buffers, strides y accessors; los índices no pueden apuntar fuera de la malla. Se rechazan ciclos, nodos con varios padres, raíces inválidas, transformaciones no finitas y cuaterniones no normalizados. Las matrices deben ser afines y no coexistir con TRS. La validación reduce entradas malformadas y consumo excesivo, pero no constituye una garantía de ausencia de defectos en los parsers o controladores gráficos del anfitrión.
 
-Las imágenes siguen excluidas del perfil de escena `vrlizate.scene.v1`, tanto
-con extensión `.vrlz` como en escenas heredadas `.vrz`. El permiso siguiente es
-exclusivo del perfil de mundos y no relaja `VrzBundle` ni el visor de escenas.
+Las imágenes siguen excluidas del perfil **base** de escena `vrlizate.scene.v1`
+(`["scene.gltf2"]`). El permiso siguiente es exclusivo del perfil de mundos y no
+relaja el perfil base del visor de escenas (las texturas PBR/KTX2 en escenas
+requieren declarar capacidades extendidas opt-in como `scene.pbr`/`scene.ktx2`).
 
 ### PNG embebido en modelos de mundos, v1 beta
 
@@ -476,6 +477,14 @@ try {
       final game = package.retroBundle!;
       // El host comprueba el runtime retro y simula/renderiza game.level.
       break;
+    case VrlzPackageKind.worlds:
+      final worlds = package.worldBundle!;
+      // El host abre los lugares .vrlw validados con VrlzWorldViewer / VrlzWorldSession.
+      break;
+    case VrlzPackageKind.webgame:
+      final webGame = package.webGameManifest!;
+      // El host verifica requisitos y descarga assets bajo demanda con VrlzWebGameLoader.
+      break;
   }
   final bytesToStore = package.encode(); // ZIP validado, sin procedencia URL.
 } finally {
@@ -483,7 +492,7 @@ try {
 }
 ```
 
-`VrlzPackage.decode(Uint8List, {Uri? source})` valida bytes ya disponibles, por ejemplo una importación local. Expone `kind`, `id`, `title`, `description`, `source` y únicamente el contenido propio de su tipo: `sceneBundle`, `builtinManifest`/`demoId`, `nesBundle` o `retroBundle`. La extensión del nombre no decide el runtime. `encode()` reconstruye un STORE válido preservando metadatos y cámara, sin retener otra copia de los bytes originales descargados. Puede canonicalizar el JSON y el ZIP, por lo que su SHA-256 de archivo completo puede cambiar respecto del origen.
+`VrlzPackage.decode(Uint8List, {Uri? source})` valida bytes ya disponibles, por ejemplo una importación local. Expone `kind`, `id`, `title`, `description`, `source` y únicamente el contenido propio de su tipo: `sceneBundle`, `builtinManifest`/`demoId`, `nesBundle`, `retroBundle`, `worldBundle` o `webGameManifest`. La extensión del nombre no decide el runtime. `encode()` reconstruye un STORE válido preservando metadatos y cámara, sin retener otra copia de los bytes originales descargados. Puede canonicalizar el JSON y el ZIP, por lo que su SHA-256 de archivo completo puede cambiar respecto del origen.
 
 Las APIs `VrzBundle.decode/encode` y `VrzBundleLoader` siguen disponibles para consumidores **solo de escenas v1**. Rechazan los descriptores builtin, cartuchos NES y niveles retro. `VrlzPackage.encodeBuiltin({id, title, demoId, description})` crea el descriptor v2. Todos los resultados exponen metadatos inmutables; cada acceso a `sceneBytes` o `romBytes` devuelve una copia. `source` registra la dirección final del transporte y no forma parte del archivo.
 
@@ -582,7 +591,7 @@ dart run tool/pack_vrlz.dart --builtin flutter_scene_room cuarto.vrlz \
   --description "Una experiencia incluida en el anfitrión"
 ```
 
-El comando nuevo exige extensión `.vrlz`. `tool/pack_vrz.dart` se mantiene como alias de compatibilidad y permite salidas `.vrz` solo para escenas v1; no hace falta reescribir esos paquetes para que el lector nuevo acepte sus bytes.
+El empaquetador exige siempre la extensión canónica `.vrlz` y rechaza cualquier otra extensión.
 
 ## Límite entre datos y aplicaciones descargables
 
@@ -592,7 +601,7 @@ Una futura aplicación declarativa podría añadir escenas, navegación, eventos
 
 Las ampliaciones fuera de los subconjuntos descritos requieren un contrato,
 límites y pruebas explícitos en el host. El soporte PNG del perfil de mundos
-no habilita texturas en escenas VRZ, nuevos formatos de imagen, ejecutables ni
+no habilita texturas en el perfil base de escenas `.vrlz`, nuevos formatos de imagen, ejecutables ni
 permisos adicionales. Un lector que no implemente una capacidad debe rechazarla.
 
 ## Referencias oficiales

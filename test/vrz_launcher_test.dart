@@ -30,9 +30,9 @@ void main() {
       ),
     );
     for (final url in [
-      'http://example.org/a.vrz',
-      'file:///a.vrz',
-      'https://user:pass@example.org/a.vrz',
+      'http://example.org/a.vrlz',
+      'file:///a.vrlz',
+      'https://user:pass@example.org/a.vrlz',
     ]) {
       await tester.enterText(find.byKey(const ValueKey('vrz_url')), url);
       await tester.tap(find.byKey(const ValueKey('vrz_open_url')));
@@ -54,7 +54,7 @@ void main() {
           navigatorKey: navigator,
           home: VrzLauncher(
             loadBundle: (url) {
-              expect(url.toString(), 'https://example.org/gallery.vrz');
+              expect(url.toString(), 'https://example.org/gallery.vrlz');
               loads++;
               return pending.future;
             },
@@ -67,7 +67,7 @@ void main() {
       );
       await tester.enterText(
         find.byKey(const ValueKey('vrz_url')),
-        'https://example.org/gallery.vrz',
+        'https://example.org/gallery.vrlz',
       );
       await tester.tap(find.byKey(const ValueKey('vrz_open_url')));
       await tester.pump();

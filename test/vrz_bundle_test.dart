@@ -16,7 +16,7 @@ void main() {
       cameraPosition: [2, 3, 4],
       cameraTarget: [0, 0, 0],
     );
-    final source = Uri.parse('https://example.org/triangle.vrz');
+    final source = Uri.parse('https://example.org/triangle.vrlz');
     final bundle = VrzBundle.decode(encoded, source: source);
     expect(bundle.manifest.formatVersion, 1);
     expect(bundle.manifest.entrypointName, 'scene.glb');

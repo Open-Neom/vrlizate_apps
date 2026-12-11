@@ -3,7 +3,8 @@ import 'dart:ffi' as ffi;
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:vrlizate/vrlizate.dart' show VrDirectDeviceBridge;
+import 'package:vrlizate/core/interop/vr_direct_native_interop.dart'
+    show VrDirectDeviceBridge;
 import 'package:vrlizate_world/vrlizate_world.dart' show VrlwByteSource;
 
 import '../../src/third_party/posix_stream_io.g.dart';

@@ -17,20 +17,24 @@ Contenedor y validación de paquetes `.vrlz`, descubrimiento en directorio local
 
 ## Perfiles de paquetes `.vrlz`
 
-- **Escena estática (`v1`):** `ZIP STORE` con `manifest.json` y `scene.glb` autocontenido (sin código ejecutable).
-- **Descriptor integrado (`vrlizate.builtin.v1`):** referencia un `demoId` compilado en el host.
-- **Cartucho NES (`vrlizate.nes.v1`):** `manifest.json` + `game.nes` (iNES NROM 16/32 KiB PRG, 8 KiB CHR, SHA-256, licencia completa y `sourceUrl`).
-- **Nivel Retro 2.5D (`vrlizate.retro2d.v1`):** `manifest.json` + `level.json` (niveles de casillas/entidades importables desde Tiled JSON).
-- **Mundos conectados (`vrlizate.worlds.v1`):** lugares `.vrlw` conectados por portales locales, con PNG baseColor/UV0 embebidos, movimiento acotado, controles de proximidad y audio ambiental optativo dentro del subconjunto beta.
+- **Escena estática (`v1`, `vrlizate.scene.v1`):** `ZIP STORE` con `manifest.json` y `scene.glb` autocontenido (sin código ejecutable). Perfil base `["scene.gltf2"]` y capacidades extendidas opt-in (`scene.pbr`, `scene.ktx2`, `scene.meshopt`, `scene.animation`, `scene.lightmap`).
+- **Descriptor integrado (`v2`, `vrlizate.builtin.v1`):** referencia un `demoId` compilado en el host.
+- **Cartucho NES (`v3`, `vrlizate.nes.v1`):** `manifest.json` + `game.nes` (iNES 1.0 / NES 2.0 multi-mapper hasta 4 MiB, SHA-256, licencia completa y `sourceUrl`).
+- **Nivel Retro 2.5D (`v4`, `vrlizate.retro2d.v1`):** `manifest.json` + `level.json` (niveles de casillas/entidades importables desde Tiled JSON).
+- **Mundos conectados (`v1`, `vrlizate.worlds.v1`):** lugares `.vrlw` conectados por portales locales (hasta 32 mundos / 64 portales; hasta 32 MiB en memoria o 256 MiB con `VrlzStreamArchive`), con PNG baseColor/UV0 embebidos, `worlds.ktx2` opt-in, movimiento acotado (`spin`/`bob`/`path`), controles de proximidad y audio ambiental optativo.
 - **Juego web (v1 beta, `vrlizate.webgame.v1`):** índice pequeño de HTML/JS/WASM y recursos con hash/longitud, unidades bajo demanda, caché persistente LRU y perfiles de mando. Requiere un sandbox de navegador del host; no carga Dart AOT ni plugins descargados. Consulta [el contrato webgame](doc/vrlz_webgame_v1_beta.md).
+
+Consulta la guía unificada de formatos y comandos CLI en [`../docs/FORMATS_AND_TOOLING.md`](../docs/FORMATS_AND_TOOLING.md).
 
 ### Texturas del perfil de mundos
 
-El consumidor móvil admite hasta cuatro PNG baseColor por modelo GLB, de hasta
-256 × 256 píxeles y 1 MiB de nivel base RGBA8 por modelo. La autoría actual genera
+El consumidor móvil base (`["worlds.local"]`) admite hasta cuatro PNG baseColor por modelo GLB, de hasta
+256 × 256 píxeles y 1 MiB de nivel base RGBA8 por modelo. La autoría base genera
 RGB8 opaco de 128 × 128. Se verifican bufferView, índices, UV0, CRC y expansión
 IDAT acotada antes de registrar recursos. No se permiten URI, APNG, interlace ni
-otros mapas embebidos. Las escenas VRZ/`vrlizate.scene.v1` siguen sin texturas.
+otros mapas embebidos. Cuando el manifiesto declara la capacidad extendida **`worlds.ktx2`**,
+el adaptador admite además texturas 2D `texture.ktx2` (`UASTC`, `ETC1S`, RGBA8 hasta `2048 × 2048`).
+Las escenas `vrlizate.scene.v1` en su perfil base `["scene.gltf2"]` siguen sin texturas internas (requieren capacidades opt-in como `scene.pbr`/`scene.ktx2`).
 
 El formato permanece **v1 beta**; hosts anteriores rechazan estos modelos y
 requieren actualizar el SDK. Flutter Scene conserva REPEAT y el sampler
@@ -46,7 +50,7 @@ Consulta [límites y compatibilidad del perfil](doc/vrlz_format.md#png-embebido-
 ### Movimiento, controles y ambiente, v1 beta
 
 El índice `.vrlw` admite hasta **ocho `motions` y ocho `interactions`**. El host
-interpreta únicamente `spin`/`bob` y `toggleMotion`/`toggleAudio`; no descarga
+interpreta únicamente `spin`/`bob`/`path` y `toggleMotion`/`toggleAudio`; no descarga
 código ni reproduce animaciones glTF. Antes de importar a GPU, cada motion debe
 resolver un único nodo GLB con nombre, malla y transformación implícita identidad,
 sin hijos y directamente en la escena activa. Se rechazan nodos ausentes,
@@ -112,9 +116,18 @@ una acción del host; no agrega rutas ejecutables ni permite destinos externos.
 ### Herramientas CLI
 
 ```sh
+# Escena 3D GLB, descriptor builtin o cartucho NES
 dart run tool/pack_vrlz.dart scene.glb gallery.vrlz \
   --id org.example.gallery --title "Galería"
-dart run tool/index_vrlz.dart /ruta/experiencias
+
+# Mundos conectados .vrlw / .vrlw.json -> vrlizate.worlds.v1
+dart run tool/pack_worlds.dart experiencia.worlds.json mundos.vrlz
+
+# Juego web HTML5/JS/WASM -> vrlizate.webgame.v1
+dart run tool/pack_webgame.dart --help
+
+# Índice HTTPS catalog.json con SHA-256
+dart run tool/index_vrlz.dart /ruta/experiencias --force
 ```
 
 ## Verificación

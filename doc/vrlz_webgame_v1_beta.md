@@ -133,17 +133,18 @@ exactamente una vez. `--controls-json`, `--network-origins-json`,
 esto convierte un demo pequeño en la campaña original ni sustituye una prueba
 completa de juego, guardado, controles, sandbox y rendimiento en teléfono.
 
-### Optional browser requirements
+### Requisitos opcionales del navegador
 
-`requirements` is an optional list containing at most three distinct values:
-`wasm-gc`, `webgl2`, `cross-origin-isolation`. They describe browser capabilities,
-not additional native permissions. The host checks them in its isolated origin
-before navigating to the game entrypoint, and reports unsupported requirements
-without claiming the game has loaded. For example, the original Dartchess int64
-engine requires Dart WasmGC rather than an inaccurate JavaScript port.
+`requirements` es una lista opcional con hasta tres valores distintos:
+`wasm-gc`, `webgl2` y `cross-origin-isolation`. Describen capacidades del
+navegador, no permisos nativos adicionales. El host los verifica en su origen
+aislado antes de navegar al punto de entrada del juego y reporta requisitos no
+soportados sin indicar que el juego ha cargado. Por ejemplo, un motor Dartchess
+int64 requiere Dart WasmGC en lugar de un port impreciso a JavaScript.
 
-Omitted requirements default to an empty list. Serialization omits an empty list,
-so existing webgame v1 indices retain their bytes. Unknown names, duplicates,
-non-list values and more than three entries are invalid. The packer accepts a
-JSON list through `--requirements-json FILE`; no filenames or engine guesses
-implicitly add requirements. This remains format v1 beta.
+Si se omite `requirements`, el valor predeterminado es una lista vacía. La
+serialización omite la lista vacía, por lo que los índices webgame v1 existentes
+conservan sus bytes. Nombres desconocidos, duplicados, valores no lista o más de
+tres entradas son inválidos. El empaquetador acepta una lista JSON mediante
+`--requirements-json FILE`; ningún nombre de archivo ni heurística de motor
+añade requisitos implícitamente. Este perfil permanece en formato v1 beta.

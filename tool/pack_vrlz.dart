@@ -5,11 +5,9 @@ import 'package:vrlizate_apps/vrlizate_apps.dart';
 
 Future<void> main(List<String> arguments) => packVrlz(arguments);
 
-/// Shared with the legacy command so old scene automation keeps working.
-Future<void> packVrlz(
-  List<String> arguments, {
-  bool allowLegacyExtension = false,
-}) async {
+/// Packs scene (`vrlizate.scene.v1`), builtin (`vrlizate.builtin.v1`), or NES
+/// (`vrlizate.nes.v1`) packages into canonical `.vrlz` STORE archives.
+Future<void> packVrlz(List<String> arguments) async {
   if (arguments.contains('--help') || arguments.isEmpty) {
     stdout.writeln(
       'Usage:\n'
@@ -94,12 +92,8 @@ Future<void> packVrlz(
     }
     final output = File(positional.last);
     final extension = output.path.toLowerCase();
-    if (!extension.endsWith('.vrlz') &&
-        !(allowLegacyExtension &&
-            builtin == null &&
-            nes == null &&
-            extension.endsWith('.vrz'))) {
-      throw const FormatException('New packages must use the .vrlz extension.');
+    if (!extension.endsWith('.vrlz')) {
+      throw const FormatException('Packages must use the .vrlz extension.');
     }
     if (await output.exists()) {
       throw const FileSystemException(

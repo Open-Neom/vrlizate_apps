@@ -56,7 +56,7 @@ void main() {
     () async {
       await write('zeta.vrlz', fixtureBundle());
       await write('alpha.VRLZ', descriptor('org.example.alpha'));
-      await write('old.vrz', fixtureBundle());
+      await write('other.zip', fixtureBundle());
       final nested = await Directory.fromUri(
         root.uri.resolve('nested/'),
       ).create();
@@ -427,7 +427,7 @@ void main() {
         '/escape.vrlz',
         'dir/file.vrlz',
         r'dir\file.vrlz',
-        'data.vrz',
+        'data.zip',
         'bad\u0000.vrlz',
       ]) {
         await expectLater(

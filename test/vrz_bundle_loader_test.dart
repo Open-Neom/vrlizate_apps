@@ -6,7 +6,7 @@ import 'package:vrlizate_apps/vrlizate_apps.dart';
 
 import 'support/vrz_fixture.dart';
 
-final _url = Uri.parse('https://example.org/scene.vrz');
+final _url = Uri.parse('https://example.org/scene.vrlz');
 
 void main() {
   test('streams bounded HTTPS bytes and returns the final source', () async {
@@ -29,10 +29,10 @@ void main() {
   });
 
   for (final url in [
-    'http://example.org/scene.vrz',
-    'file:///scene.vrz',
-    'https://user:password@example.org/scene.vrz',
-    'https://example.org/scene.vrz#hidden',
+    'http://example.org/scene.vrlz',
+    'file:///scene.vrlz',
+    'https://user:password@example.org/scene.vrlz',
+    'https://example.org/scene.vrlz#hidden',
   ]) {
     test('rejects forbidden URI $url before transport', () async {
       final client = _Client((_) => throw StateError('must not send'));
@@ -55,7 +55,7 @@ void main() {
         return http.StreamedResponse(
           redirect.stream,
           302,
-          headers: {'location': '/final.vrz'},
+          headers: {'location': '/final.vrlz'},
         );
       }
       return http.StreamedResponse(Stream.value(fixtureBundle()), 200);
@@ -65,13 +65,13 @@ void main() {
     final bundle = await loader.load(_url);
     expect(canceled, isTrue);
     expect(client.sends, 2);
-    expect(bundle.source, Uri.parse('https://example.org/final.vrz'));
+    expect(bundle.source, Uri.parse('https://example.org/final.vrlz'));
   });
 
   for (final location in [
     null,
-    'http://example.org/scene.vrz',
-    'https://user:pass@example.org/scene.vrz',
+    'http://example.org/scene.vrlz',
+    'https://user:pass@example.org/scene.vrlz',
   ]) {
     test('rejects absent or unsafe redirect $location', () async {
       final client = _Client(
@@ -93,7 +93,7 @@ void main() {
       (_) async => http.StreamedResponse(
         const Stream.empty(),
         307,
-        headers: {'location': '/scene.vrz'},
+        headers: {'location': '/scene.vrlz'},
       ),
     );
     final loader = VrzBundleLoader(client: client);
