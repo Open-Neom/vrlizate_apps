@@ -529,36 +529,43 @@ class VrlwSceneAdapter {
           authoredSky == null && cycle == null && fs.Scene.isReadyToRender
           ? _fallbackSkySourceForWorld(reader.index.id, sunDir, sunColor)
           : null;
-      final fallbackSkybox = fallbackSkySource == null
+      final bool isOutdoorWorld =
+          fallbackSkySource != null &&
+          fallbackSkySource.horizonColor.length > 0.35 &&
+          sunDir.y < -0.10;
+      final fs.ShaderSkySource? resolvedSkySource = isOutdoorWorld
+          ? VrSky.physicalDay(sunDirection: -sunDir)
+          : fallbackSkySource;
+      final fallbackSkybox = resolvedSkySource == null
           ? null
-          : fs.Skybox(fallbackSkySource);
+          : fs.Skybox(resolvedSkySource);
       final sun = fs.DirectionalLight(
         direction: sunDir,
         color: sunColor,
-        intensity: env?.sunIntensity ?? 2.5,
-        castsShadow: env?.castsShadows ?? false,
+        intensity: env?.sunIntensity ?? 2.65,
+        castsShadow: env?.castsShadows ?? true,
       );
       VrDirectionalShadowSettings.portableWorld.applyTo(sun);
       adapter.scene
         ..environment = environmentMap
         ..environmentIntensity = environmentIntensity
         ..skybox = authoredSky ?? fallbackSkybox
-        ..exposure = env?.exposure ?? 1.0
-        ..toneMapping = fs.ToneMappingMode.pbrNeutral
+        ..exposure = env?.exposure ?? 1.05
+        ..toneMapping = fs.ToneMappingMode.agx
         ..directionalLight = sun;
       if (env?.environmentResource == null &&
-          fallbackSkySource != null &&
+          resolvedSkySource != null &&
           fs.Scene.isReadyToRender) {
         // Outdoor worlds without an explicit environment.ktx2 bake real sky IBL
-        // from their biome gradient instead of reflecting a white studio box.
+        // from their Rayleigh+Mie physical sky or biome gradient.
         adapter.scene
           ..skyEnvironment = fs.SkyEnvironment(
-            fallbackSkySource,
+            resolvedSkySource,
             faceResolution: 64,
             equirectWidth: 256,
             refresh: fs.SkyEnvironmentRefresh.manual,
           )
-          ..environmentIntensity = env?.environmentIntensity ?? 0.85;
+          ..environmentIntensity = env?.environmentIntensity ?? 0.90;
       }
 
       // Apply explicit .vrlw atmospheric height-fog or biome-matched aerial haze.
