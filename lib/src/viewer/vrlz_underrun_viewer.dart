@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_scene/scene.dart' as fs;
+import 'package:sint/sint.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 import 'package:vrlizate_scene/vrlizate_scene.dart';
 
@@ -865,7 +866,7 @@ class _Underrun3dPlayerState extends State<_Underrun3dPlayer> {
     if (widget.onExit != null) {
       widget.onExit!();
     } else {
-      Navigator.of(context).maybePop();
+      Sint.maybePop();
     }
   }
 

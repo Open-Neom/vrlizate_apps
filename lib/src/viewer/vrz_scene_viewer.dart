@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_scene/scene.dart' as fs;
+import 'package:sint/sint.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 import 'package:vrlizate_scene/vrlizate_scene.dart';
 
@@ -163,7 +164,7 @@ class _VrzSceneViewerState extends State<VrzSceneViewer> {
     if (widget.onExit != null) {
       widget.onExit!();
     } else {
-      Navigator.of(context).maybePop();
+      Sint.maybePop();
     }
   }
 

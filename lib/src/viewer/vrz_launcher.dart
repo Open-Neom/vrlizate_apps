@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:sint/sint.dart';
 
 import '../../vrlizate_apps.dart';
 import 'vrz_scene_viewer.dart';
@@ -38,12 +39,10 @@ class _VrzLauncherState extends State<VrzLauncher> {
     try {
       final bundle = await load();
       if (!mounted) return;
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) =>
-              widget.viewerBuilder?.call(bundle) ??
-              VrzSceneViewer(bundle: bundle),
-        ),
+      await Sint.to<void>(
+        () =>
+            widget.viewerBuilder?.call(bundle) ??
+            VrzSceneViewer(bundle: bundle),
       );
     } catch (error) {
       if (mounted) {

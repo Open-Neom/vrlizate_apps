@@ -4,6 +4,9 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_scene/scene.dart' as fs;
+import 'package:sint/sint.dart';
+import 'package:vrlizate_commons/vrlizate_commons.dart'
+    show VrDependencyBinder, VrTranslationRegistry;
 import 'package:vector_math/vector_math.dart' as vm;
 import 'package:vrlizate_scene/vrlizate_scene.dart';
 
@@ -163,6 +166,8 @@ class _WorldPlayerState extends State<_WorldPlayer>
   @override
   void initState() {
     super.initState();
+    VrDependencyBinder.ensureNavigationRegistered();
+    VrTranslationRegistry.ensureBaseLoaded();
     WidgetsBinding.instance.addObserver(this);
     widget.expedition?.addListener(_onExpeditionChanged);
     unawaited(_restoreAndOpen());
@@ -1574,7 +1579,7 @@ class _WorldPlayerState extends State<_WorldPlayer>
       if (widget.onExit != null) {
         widget.onExit!();
       } else {
-        Navigator.of(context).maybePop();
+        Sint.maybePop();
       }
       _exiting = false;
     });

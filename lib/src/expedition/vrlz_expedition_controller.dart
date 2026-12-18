@@ -5,11 +5,12 @@ import 'package:flutter/foundation.dart';
 
 import 'vrlz_expedition_definition.dart';
 import 'vrlz_expedition_persistence.dart';
+import 'package:vrlizate_commons/vrlizate_commons.dart' show VrSintReactiveMixin;
 
 /// Linear, proximity-gated local progress. A synchronous true means a change
 /// was accepted in memory; only a successful [flush] confirms durable storage.
 /// World content/texture hashes are deliberately absent from saved progress.
-final class VrlzExpeditionController extends ChangeNotifier {
+final class VrlzExpeditionController extends ChangeNotifier with VrSintReactiveMixin {
   VrlzExpeditionController({required this.definition, required this.store});
 
   static const maxSnapshotBytes = VrlzExpeditionDefinition.maxSnapshotBytes;

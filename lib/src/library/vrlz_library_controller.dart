@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../vrlizate_apps.dart';
 import '../../vrlizate_apps_io.dart';
+import 'package:vrlizate_commons/vrlizate_commons.dart' show VrSintReactiveMixin;
 
 /// Renderer-independent card state. A web index is unverified until [kind] is set.
 @immutable
@@ -25,7 +26,7 @@ class VrlzLibraryItem {
 /// The host explicitly refreshes at entry/resume and owns experience dispatch.
 /// Source switches invalidate pending results; they do not close borrowed
 /// loaders or claim to cancel an import already committed to the filesystem.
-class VrlzLibraryController extends ChangeNotifier {
+class VrlzLibraryController extends ChangeNotifier with VrSintReactiveMixin {
   VrlzLibraryController({
     required Future<VrlzDirectoryStore> Function() openDirectory,
     Future<void> Function(VrlzDirectoryStore)? addExamples,
