@@ -53,20 +53,25 @@ final class VrlzWebGameLoader {
   Future<Uint8List> readFile(String path) {
     if (_closed) return Future.error(StateError('Webgame loader is closed.'));
     final file = manifest.file(path);
-    final existing = _pending[path];
+    // Aliases may share transport bytes, never browser paths or metadata.
+    // A conflicting declared length must still fail its own verification.
+    final key = manifest.contentAddressed
+        ? '${file.sha256}:${file.byteLength}'
+        : path;
+    final existing = _pending[key];
     if (existing != null) return existing.then(Uint8List.fromList);
     if (_pending.length >= maxPendingFiles) {
       return Future.error(StateError('Web resource request queue is full.'));
     }
     final future = _read(file);
-    _pending[path] = future;
+    _pending[key] = future;
     // Do not create an unobserved error future merely to remove a pending key.
     future.then<void>(
       (_) {
-        _pending.remove(path);
+        _pending.remove(key);
       },
       onError: (Object _, StackTrace __) {
-        _pending.remove(path);
+        _pending.remove(key);
       },
     );
     return future.then(Uint8List.fromList);

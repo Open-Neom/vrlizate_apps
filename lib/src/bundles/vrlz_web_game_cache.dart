@@ -26,8 +26,9 @@ final class VrlzWebGameMemoryCache implements VrlzWebGameCache {
   @override
   Future<Uint8List?> read(String hash, {required int byteLength}) async {
     validateWebGameHash(hash);
-    final bytes = _entries.remove(hash);
-    if (bytes == null) return null;
+    final bytes = _entries[hash];
+    if (bytes == null || bytes.length != byteLength) return null;
+    _entries.remove(hash);
     if (!verifyWebGameBytes(hash, byteLength, bytes)) {
       _bytes -= bytes.length;
       return null;

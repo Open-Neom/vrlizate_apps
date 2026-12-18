@@ -5,10 +5,16 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart'
-    show ByteOrder, Inflate, InputMemoryStream, InputStream, OutputStream, getCrc32;
+    show ByteOrder, Deflate, Inflate, InputMemoryStream, InputStream, OutputStream, getCrc32;
 import 'package:vrlizate_world/vrlizate_world.dart' show VrlwByteSource;
 
+import 'package:crypto/crypto.dart' as crypto;
+
 import 'vrlz_stream_source.dart';
+import 'vrlz_unpack_sync.dart'
+    if (dart.library.io) 'vrlz_unpack_io.dart' as worker;
+
+part 'vrlz_shared_world_source.dart';
 
 /// Metadata parsed from the `.vrlz` ZIP Central Directory without reading
 /// entry payloads into memory.
@@ -126,8 +132,11 @@ final class VrlzStreamArchive {
         throw ArgumentError('Invalid VRLZ stream archive limits.');
       }
 
-      // Read up to the maximum possible EOCD + comment window (22 + 65535).
-      final tailLen = math.min(totalLen, 22 + 65535);
+      // The internal shared-asset encoder accepts comment-free STORE ZIPs.
+      // Avoid materializing the last world's models to read an EOCD.
+      final tailLen = source is VrlzSharedWorldSource
+          ? 22
+          : math.min(totalLen, 22 + 65535);
       final tailOffset = totalLen - tailLen;
       final tail = await source.readRange(tailOffset, tailLen);
       final tailData = ByteData.sublistView(tail);

@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter_scene/kit.dart' as fs;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 import 'package:vrlizate_apps/src/viewer/vrlw_day_night.dart';
@@ -313,6 +314,39 @@ void main() {
     expect(b.hour, 0);
     expect(a.sunDirection, b.sunDirection);
   });
+
+  test(
+    'night entries light the floor without a solar disc or a daytime boost',
+    () {
+      for (final (hour, base) in [(21.0, 1.25), (5.5, 1.05)]) {
+        final sample = VrlwDayNightLighting(
+          VrlwDayNightCycleSpec(durationSeconds: 240, initialHour: hour),
+          baseSunIntensity: base,
+        );
+        final floorLight =
+            -sample.lightDirection.y *
+            sample.lightColor.y *
+            sample.sunIntensity;
+        expect(floorLight, greaterThan(.12));
+        expect(sample.sunColor.length, lessThan(.05));
+        expect(sample.lightColor.z, greaterThan(sample.lightColor.x));
+        sample.sample((12 - hour + 24) % 24 * 10);
+        final solar = fs.DayNightCycleComponent(
+          latitude: 24,
+          timeOfDay: 12,
+        ).evaluateLighting();
+        expect(
+          sample.sunIntensity,
+          closeTo(base * (.025 + .975 * solar.sunIntensity / 3), 1e-6),
+        );
+        expect(sample.lightColor.distanceTo(solar.sunColor), lessThan(1e-6));
+        expect(
+          sample.environmentIntensity,
+          closeTo(.3 + .7 * solar.environmentIntensity / .8, 1e-6),
+        );
+      }
+    },
+  );
 
   test(
     'night stays legible and daylight changes without touching materials',

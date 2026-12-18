@@ -82,7 +82,10 @@ final class VrlzWebGameFileCache implements VrlzWebGameCache {
           );
         }
         final stat = await file.stat();
-        if (stat.size != byteLength || stat.size > maxBytes) {
+        // A different package may declare the wrong length for a valid hash.
+        // Do not let it evict the verified bytes of another game.
+        if (stat.size != byteLength) return null;
+        if (stat.size > maxBytes) {
           await file.delete();
           await _prune(root);
           return null;

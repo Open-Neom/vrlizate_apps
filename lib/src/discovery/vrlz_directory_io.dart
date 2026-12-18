@@ -20,7 +20,8 @@ class VrlzDirectoryStore {
   VrlzDirectoryStore(
     this.directoryPath, {
     this.limits = const VrlzDiscoveryLimits(),
-  }) {
+    VrlzPackageDecoder decoder = const VrlzPackageDecoder(),
+  }) : _decoder = decoder {
     limits.validate();
     if (directoryPath.trim().isEmpty) {
       throw ArgumentError.value(directoryPath, 'directoryPath');
@@ -30,6 +31,7 @@ class VrlzDirectoryStore {
   static const supported = true;
   final String directoryPath;
   final VrlzDiscoveryLimits limits;
+  final VrlzPackageDecoder _decoder;
 
   // Coalesce work within this isolate; an exclusive coordination file below
   // provides exclusion across other isolates and processes as well.
@@ -125,7 +127,7 @@ class VrlzDirectoryStore {
             ownedBytes,
             fileName: filename ?? 'cartridge.nes',
           )
-        : VrlzPackage.decode(ownedBytes);
+        : _decoder.decode(ownedBytes);
     final name =
         filename ??
         (isRawNes
@@ -582,13 +584,13 @@ class VrlzDirectoryStore {
       bytes[2] == 0x53 &&
       bytes[3] == 0x1A;
 
-  static VrlzPackage _decodeFile(
+  VrlzPackage _decodeFile(
     Uint8List bytes, {
     required String fileName,
     Uri? source,
   }) => fileName.toLowerCase().endsWith('.nes')
       ? VrlzPackage.fromRawNesRom(bytes, fileName: fileName, source: source)
-      : VrlzPackage.decode(bytes, source: source);
+      : _decoder.decode(bytes, source: source);
 
   static void _validateFilename(String name, {bool forImport = true}) {
     if (name.isEmpty ||

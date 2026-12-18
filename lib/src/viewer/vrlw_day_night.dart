@@ -43,26 +43,30 @@ final class VrlwDayNightLighting {
     final altitude = sunDirection.y;
     final day = _smooth(-.15, .35, altitude);
     final twilight = (1 - _smooth(0, .45, altitude.abs())) * day;
-    // At night the weak cool directional fill stays above the horizon; the
-    // visible sun continues below it. Diffuse IBL keeps the ground readable.
+    // The authored sky becomes too dim to light PBR surfaces on its own.
+    // Reuse the directional light as moonlight, independently of the visible
+    // solar disc. Fade out before full daylight, with no second shadow pass.
+    final moon = 1 - _smooth(-.08, .23, altitude);
     lightDirection.setValues(
       -sunDirection.x,
-      -math.max(.22, altitude.abs()),
+      -math.max(.22 + .34 * moon, altitude.abs()),
       -sunDirection.z,
     );
     lightDirection.normalize();
-    lightColor.setFrom(atmosphere.sunColor);
+    final solar = atmosphere.sunColor;
+    lightColor.setValues(
+      solar.x + (.54 - solar.x) * moon,
+      solar.y + (.70 - solar.y) * moon,
+      solar.z + (.96 - solar.z) * moon,
+    );
     sunIntensity =
-        baseSunIntensity * (.025 + .975 * atmosphere.sunIntensity / 3);
+        baseSunIntensity *
+        (.025 + .975 * atmosphere.sunIntensity / 3 + .42 * moon);
     environmentIntensity =
         baseEnvironmentIntensity *
-        (.3 + .7 * atmosphere.environmentIntensity / .8);
+        (.3 + .7 * atmosphere.environmentIntensity / .8 + .24 * moon);
     exposure = baseExposure * (1.12 - .12 * day);
-    sunColor.setValues(
-      lightColor.x * day * 3,
-      lightColor.y * day * 3,
-      lightColor.z * day * 3,
-    );
+    sunColor.setValues(solar.x * day * 3, solar.y * day * 3, solar.z * day * 3);
     zenithColor.setValues(
       .008 + .052 * day + .055 * twilight,
       .014 + .21 * day - .075 * twilight,

@@ -19,6 +19,27 @@ final class VrlzBuiltinManifest {
   final String title;
   final String description;
   final String demoId;
+  static final _legacyGestureName = RegExp(
+    r'\bemudra(s?)\b',
+    caseSensitive: false,
+  );
+
+  // Show the current name when opening the original platform-issued descriptor.
+  // Keep the original title, description and entrypoint for lossless export.
+  String _displayText(String text) {
+    if (id != 'org.vrlizate.demo.emudra-sanctuary' ||
+        demoId != 'emudra_sanctuary') {
+      return text;
+    }
+    return text.replaceAllMapped(
+      _legacyGestureName,
+      (match) => match[1]!.isEmpty ? 'vMudra' : 'vMudras',
+    );
+  }
+
+  String get displayTitle => _displayText(title);
+  String get displayDescription => _displayText(description);
+
   int get formatVersion => supportedFormatVersion;
   String get runtime => supportedRuntime;
   String get entrypoint => demoId;

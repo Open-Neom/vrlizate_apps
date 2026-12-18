@@ -362,6 +362,8 @@ class _WorldPlayerState extends State<_WorldPlayer>
 
   Future<void> _openWorld() async {
     final generation = ++_generation;
+    const measure = bool.fromEnvironment('VRLIZATE_PERF_LOG');
+    final timer = measure ? (Stopwatch()..start()) : null;
     _removeExpeditionUi();
     bool current() => mounted && generation == _generation;
     final previousAudio = _audio;
@@ -380,6 +382,7 @@ class _WorldPlayerState extends State<_WorldPlayer>
     VrlwWorldAudio? audio;
     try {
       prepared = await widget.bundle.openWorld(_session.currentWorld);
+      final resourcesUs = timer?.elapsedMicroseconds;
       if (!current()) {
         await prepared.reader.close();
         return;
@@ -476,6 +479,15 @@ class _WorldPlayerState extends State<_WorldPlayer>
         _error = null;
       });
       audio?.setActive(_active);
+      if (timer != null) {
+        final sceneUs = timer.elapsedMicroseconds;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!current()) return;
+          debugPrint('[VR_WORLD_LOAD] world=${_session.currentWorld} '
+              'resources_us=$resourcesUs scene_us=$sceneUs '
+              'post_frame_us=${timer.elapsedMicroseconds}');
+        });
+      }
       widget.expedition?.visit(_session.currentWorld);
       _onExpeditionChanged();
     } catch (error) {

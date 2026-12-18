@@ -31,10 +31,17 @@ class VrlzLibraryController extends ChangeNotifier {
     Future<void> Function(VrlzDirectoryStore)? addExamples,
     VrlzPackageLoader? packageLoader,
     VrlzWebCatalogLoader? catalogLoader,
+    Future<VrlzWebGameCache> Function()? openWorldCache,
+    VrlzPackageDecoder decoder = const VrlzPackageDecoder(),
   }) : _openDirectory = openDirectory,
        _addExamples = addExamples,
-       _packageLoader = packageLoader ?? VrlzPackageLoader(),
-       _catalogLoader = catalogLoader ?? VrlzWebCatalogLoader(),
+       _packageLoader = packageLoader ?? VrlzPackageLoader(decoder: decoder),
+       _catalogLoader =
+           catalogLoader ??
+           VrlzWebCatalogLoader(
+             decoder: decoder,
+             openWorldCache: openWorldCache,
+           ),
        _ownsPackageLoader = packageLoader == null,
        _ownsCatalogLoader = catalogLoader == null;
 

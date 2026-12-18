@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'dart:collection';
 
-import 'package:vrlizate_scene/vrlizate_scene.dart' show VrDistanceBand;
+import 'package:vrlizate_scene/vrlizate_scene_core.dart' show VrDistanceBand;
 import 'package:vrlizate_world/vrlizate_world.dart';
 
 /// Immutable local-space bounds of the detailed, authored prototype.
@@ -98,7 +98,7 @@ final class VrlwLodPolicy {
 /// 25 cm of accumulated displacement. A jump of at least 4 m is handled at once.
 final class VrlwLodSelector {
   final _policies = <String, VrlwLodPolicy>{};
-  final _instances = <String, _Instance>{};
+  var _instances = <String, _Instance>{};
   final _changedPrototypeIds = <String>{};
 
   /// Read-only view of the prototypes that changed bands in the last update.
@@ -152,9 +152,9 @@ final class VrlwLodSelector {
         );
       }
     }
-    _instances
-      ..clear()
-      ..addAll(next);
+    // Publish only after iteration succeeds. The prepared map already has
+    // the final order, so a region refresh needs no second map copy.
+    _instances = next;
     _needsEvaluation = true;
   }
 

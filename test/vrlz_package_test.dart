@@ -7,6 +7,38 @@ import 'package:vrlizate_apps/vrlizate_apps.dart';
 import 'support/vrz_fixture.dart';
 
 void main() {
+  test(
+    'legacy Sanctuary display text is updated without rewriting the package',
+    () {
+      const legacyId = 'org.vrlizate.demo.emudra-sanctuary';
+      const legacyDemo = 'emudra_sanctuary';
+      const originalTitle = 'Santuario eMudras';
+      const originalDescription = 'Un EMUDRA y varios eMudras.';
+      for (final (id, demoId) in [
+        (legacyId, legacyDemo),
+        ('org.example.room', legacyDemo),
+        (legacyId, 'other'),
+      ]) {
+        final bytes = VrlzPackage.encodeBuiltin(
+          id: id,
+          title: originalTitle,
+          description: originalDescription,
+          demoId: demoId,
+        );
+        final package = VrlzPackage.decode(bytes);
+        final isOriginal = id == legacyId && demoId == legacyDemo;
+        expect(package.title, isOriginal ? 'Santuario vMudras' : originalTitle);
+        expect(
+          package.description,
+          isOriginal ? 'Un vMudra y varios vMudras.' : originalDescription,
+        );
+        expect(package.demoId, demoId);
+        expect(package.id, id);
+        expect(package.encode(), bytes);
+      }
+    },
+  );
+
   test('builtin descriptor roundtrips without retaining caller data', () {
     final bytes = VrlzPackage.encodeBuiltin(
       id: 'org.example.room',

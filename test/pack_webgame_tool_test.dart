@@ -4,6 +4,7 @@ import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vrlizate_apps/vrlizate_apps.dart';
 import '../tool/pack_webgame.dart' as tool;
+import '../tool/share_webgames.dart' show shareWebGames;
 
 void main() {
   late Directory root, build, content;
@@ -47,11 +48,13 @@ void main() {
         await File('${build.path}/index.html').readAsString(),
         contains('href="/"'),
       );
-      final html = await File('${content.path}/index.html').readAsBytes();
-      expect(
-        await File('${content.path}/index.html').readAsString(),
-        contains('href="./"'),
-      );
+      expect(manifest.contentAddressed, isTrue);
+      expect(manifest.toJson()['contentLayout'], 'sha256');
+      final htmlEntry = manifest.file('index.html');
+      final html = await File.fromUri(
+        content.uri.resolve(manifest.contentPathFor(htmlEntry)),
+      ).readAsBytes();
+      expect(utf8.decode(html), contains('href="./"'));
       expect(
         manifest.file('index.html').sha256,
         '${crypto.sha256.convert(html)}',
@@ -69,6 +72,42 @@ void main() {
       expect(package.kind, VrlzPackageKind.webgame);
       expect(package.webGameManifest!.revision, '123');
       await expectLater(pack(), throwsA(isA<FileSystemException>()));
+    },
+  );
+  test(
+    'identical resources share one object, with independent paths and MIME',
+    () async {
+      final file = File('${build.path}/main.dart.js');
+      await file.copy('${build.path}/assets/maps/alias.txt');
+      final manifest = await pack();
+      final script = manifest.file('main.dart.js');
+      final alias = manifest.file('assets/maps/alias.txt');
+      expect(manifest.files, hasLength(4));
+      expect(script.unitId, 'startup');
+      expect(alias.unitId, 'resources');
+      expect(script.mediaType, 'application/javascript');
+      expect(alias.mediaType, 'text/plain');
+      expect(manifest.urlFor(script), manifest.urlFor(alias));
+      expect(manifest.contentPathFor(script), '${script.sha256}.chunk');
+      final entries = await content.list().toList();
+      expect(entries, hasLength(3));
+      expect(
+        entries.every((f) => f is File && f.path.endsWith('.chunk')),
+        isTrue,
+      );
+      expect(await File('${content.path}/index.html').exists(), isFalse);
+      final bytes = entries.cast<File>().fold<int>(
+        0,
+        (n, f) => n + f.lengthSync(),
+      );
+      expect(bytes, manifest.byteLength - alias.byteLength);
+      final stats = await shareWebGames(
+        inputs: [(index: output, content: content)],
+        baseUrl: Uri.parse('https://hosting.example.org/catalog/'),
+      );
+      expect(stats['files'], 4);
+      expect(stats['uniqueFiles'], 3);
+      expect(stats['uniqueBytes'], bytes);
     },
   );
   test(
@@ -104,52 +143,63 @@ void main() {
       expect(decoded.webGameManifest!.requirements, manifest.requirements);
     },
   );
-  test(
-    'CLI reads requirements JSON and preserves it in the generated index',
-    () async {
-      final requirements = File('${root.path}/requirements.json');
-      await requirements.writeAsString(
-        jsonEncode(['wasm-gc', 'cross-origin-isolation']),
-      );
-      final notice = File('${root.path}/assets-notice.txt');
-      await notice.writeAsString('Original test resources.');
-      await tool.main([
-        build.path,
-        output.path,
-        '--content-output',
-        content.path,
-        '--content-base-url',
-        'https://games.example/build/',
-        '--id',
-        'org.example.webgame',
-        '--title',
-        'CLI fixture',
-        '--revision',
-        '123',
-        '--controller-profile',
-        'chess',
-        '--license',
-        'MIT',
-        '--asset-notice-file',
-        notice.path,
-        '--source-url',
-        'https://github.com/example/game',
-        '--license-url',
-        'https://github.com/example/game/blob/123/LICENSE',
-        '--source-archive-url',
-        'https://games.example/source/123.zip',
-        '--requirements-json',
-        requirements.path,
-      ]);
-      expect(await output.exists(), isTrue);
-      expect(
-        VrlzPackage.decode(
+  for (final legacy in [false, true]) {
+    test(
+      'CLI preserves requirements and paths (legacy-layout: $legacy)',
+      () async {
+        final requirements = File('${root.path}/requirements.json');
+        await requirements.writeAsString(
+          jsonEncode(['wasm-gc', 'cross-origin-isolation']),
+        );
+        final notice = File('${root.path}/assets-notice.txt');
+        await notice.writeAsString('Original test resources.');
+        await tool.main([
+          build.path,
+          output.path,
+          if (legacy) '--legacy-layout',
+          '--content-output',
+          content.path,
+          '--content-base-url',
+          'https://games.example/build/',
+          '--id',
+          'org.example.webgame',
+          '--title',
+          'CLI fixture',
+          '--revision',
+          '123',
+          '--controller-profile',
+          'chess',
+          '--license',
+          'MIT',
+          '--asset-notice-file',
+          notice.path,
+          '--source-url',
+          'https://github.com/example/game',
+          '--license-url',
+          'https://github.com/example/game/blob/123/LICENSE',
+          '--source-archive-url',
+          'https://games.example/source/123.zip',
+          '--requirements-json',
+          requirements.path,
+        ]);
+        expect(await output.exists(), isTrue);
+        final manifest = VrlzPackage.decode(
           await output.readAsBytes(),
-        ).webGameManifest!.requirements,
-        ['wasm-gc', 'cross-origin-isolation'],
-      );
-    },
-  );
+        ).webGameManifest!;
+        expect(manifest.requirements, ['wasm-gc', 'cross-origin-isolation']);
+        expect(manifest.contentAddressed, !legacy);
+        expect(manifest.toJson().containsKey('contentLayout'), !legacy);
+        final entry = manifest.file('assets/maps/area.json');
+        final path = legacy ? entry.path : '${entry.sha256}.chunk';
+        expect(manifest.urlFor(entry), manifest.contentBaseUrl.resolve(path));
+        expect(
+          await File.fromUri(content.uri.resolve(path)).readAsString(),
+          '{"area":1}',
+        );
+        expect(await File('${content.path}/index.html').exists(), legacy);
+      },
+    );
+  }
   test('invalid units publish neither descriptor nor content', () async {
     await expectLater(
       pack(

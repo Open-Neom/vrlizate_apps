@@ -8,6 +8,7 @@ class VrlzDirectoryStore {
   VrlzDirectoryStore(
     this.directoryPath, {
     this.limits = const VrlzDiscoveryLimits(),
+    VrlzPackageDecoder decoder = const VrlzPackageDecoder(),
   }) {
     limits.validate();
   }

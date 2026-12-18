@@ -9,10 +9,14 @@ const _usage =
     '--id org.example.game --title TITLE --revision REVISION --controller-profile dpad '
     '--license SPDX --asset-notice-file FILE --source-url HTTPS_URL --license-url HTTPS_URL '
     '--source-archive-url HTTPS_URL [--description TEXT] [--entrypoint index.html] '
-    '[--units-json FILE] [--controls-json FILE] [--network-origins-json FILE] [--requirements-json FILE]\n'
+    '[--units-json FILE] [--controls-json FILE] [--network-origins-json FILE] [--requirements-json FILE] [--legacy-layout]\n'
+    'By default store one <sha256>.chunk per unique resource under --content-output. '
+    'Use --legacy-layout to keep the old browser-path layout for earlier SDKs.\n'
     'Use a release web build with --no-web-resources-cdn. No deployment is performed. '
     'All outputs must be new; the HTML base is normalized in a staged copy before hashing. '
-    'Default units are startup bootstrap and on-demand resources, not inferred story levels.';
+    'Default units are startup bootstrap and on-demand resources, not inferred story levels.\n'
+    'Optional second step for pooling verified content across creators: '
+    'tool/share_webgames.dart --help';
 
 Future<void> main(List<String> arguments) async {
   if (arguments.contains('--help')) {
@@ -21,6 +25,7 @@ Future<void> main(List<String> arguments) async {
   }
   try {
     final positional = <String>[], options = <String, String>{};
+    var legacyLayout = false;
     const allowed = {
       '--content-output',
       '--content-base-url',
@@ -44,7 +49,12 @@ Future<void> main(List<String> arguments) async {
     };
     for (var i = 0; i < arguments.length; i++) {
       final item = arguments[i];
-      if (item.startsWith('--')) {
+      if (item == '--legacy-layout') {
+        if (legacyLayout) {
+          throw const FormatException('Duplicate --legacy-layout option.');
+        }
+        legacyLayout = true;
+      } else if (item.startsWith('--')) {
         if (!allowed.contains(item) ||
             options.containsKey(item) ||
             i + 1 >= arguments.length ||
@@ -73,6 +83,7 @@ Future<void> main(List<String> arguments) async {
     }
 
     final manifest = await packWebGame(
+      legacyLayout: legacyLayout,
       buildRoot: Directory(positional[0]),
       output: File(positional[1]),
       contentOutput: Directory(required('--content-output')),
@@ -98,6 +109,16 @@ Future<void> main(List<String> arguments) async {
     stdout.writeln(
       'Validated ${manifest.files.length} web files / ${manifest.byteLength} bytes in ${manifest.units.length} units.',
     );
+    if (manifest.contentAddressed) {
+      final objects = {
+        for (final file in manifest.files) file.sha256: file.byteLength,
+      };
+      final stored = objects.values.fold<int>(0, (a, b) => a + b);
+      stdout.writeln(
+        'Stored ${objects.length} unique SHA-256 objects / $stored bytes '
+        '(${manifest.byteLength - stored} bytes saved).',
+      );
+    }
     stdout.writeln(
       'Index: ${File(positional[1]).absolute.path}; verified staged content: ${Directory(required('--content-output')).absolute.path}. Nothing deployed.',
     );
@@ -113,6 +134,8 @@ Future<void> main(List<String> arguments) async {
 /// Captures a local release build into an independent immutable content folder.
 /// Declared unit memberships must cover every file exactly once. An author can
 /// name real level groups explicitly; filenames alone never imply game levels.
+/// SHA-256 objects are staged by default, while [legacyLayout] retains the
+/// original storage layout for hosts that predate content-addressed delivery.
 Future<VrlzWebGameManifest> packWebGame({
   required Directory buildRoot,
   required File output,
@@ -135,6 +158,7 @@ Future<VrlzWebGameManifest> packWebGame({
   Object? requirementsJson,
   int viewportWidth = 1280,
   int viewportHeight = 720,
+  bool legacyLayout = false,
 }) async {
   VrlzWebGameManifest.validatePath(entrypoint);
   if (!output.path.endsWith('.vrlz')) {
@@ -186,11 +210,18 @@ Future<VrlzWebGameManifest> packWebGame({
   var contentPublished = false, indexPublished = false;
   try {
     final metadata = <String, Map<String, Object?>>{};
+    final stored = <String>{};
     var total = 0;
     final paths = sources.keys.toList()..sort();
     for (final path in paths) {
-      final source = sources[path]!,
-          file = File.fromUri(staged.uri.resolve(path));
+      final source = sources[path]!;
+      // Keep the working copy outside the object tree. A browser path may
+      // itself look like a content hash or match another file's physical key.
+      final file = File.fromUri(
+        legacyLayout
+            ? staged.uri.resolve(path)
+            : temporary.uri.resolve('pending-resource'),
+      );
       if (await FileSystemEntity.type(source.path, followLinks: false) !=
           FileSystemEntityType.file) {
         throw const FileSystemException('Build changed while being packaged.');
@@ -246,10 +277,21 @@ Future<VrlzWebGameManifest> packWebGame({
           'Staged build exceeds resource byte budget.',
         );
       }
+      final digest = (await crypto.sha256.bind(file.openRead()).first)
+          .toString();
+      if (!legacyLayout) {
+        if (stored.add(digest)) {
+          await file.rename(
+            File.fromUri(staged.uri.resolve('$digest.chunk')).path,
+          );
+        } else {
+          await file.delete();
+        }
+      }
       metadata[path] = {
         'path': path,
         'byteLength': actual,
-        'sha256': '${await crypto.sha256.bind(file.openRead()).first}',
+        'sha256': digest,
         'mediaType': _mime(path),
       };
     }
@@ -326,6 +368,7 @@ Future<VrlzWebGameManifest> packWebGame({
       'revision': revision,
       'entrypoint': entrypoint,
       'contentBaseUrl': contentBaseUrl,
+      if (!legacyLayout) 'contentLayout': 'sha256',
       'controllerProfile': controllerProfile,
       'controls': controlsJson ?? <String, String>{},
       'license': license,

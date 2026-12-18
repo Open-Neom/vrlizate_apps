@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart' as crypto;
+
 import 'vrlz_builtin_manifest.dart';
 import 'vrlz_nes_bundle.dart';
 import 'vrlz_nes_manifest.dart';
@@ -18,6 +20,27 @@ import 'vrlz_world_manifest.dart';
 import 'vrlz_web_game_manifest.dart';
 
 enum VrlzPackageKind { scene, builtin, nes, retro, worlds, webgame }
+
+/// A host may opt specific raw worlds into the extended profile by content.
+/// Filenames, IDs and remote catalogs never grant that permission.
+final class VrlzPackageDecoder {
+  const VrlzPackageDecoder() : _extendedRawHashes = const {};
+
+  VrlzPackageDecoder.withExtendedRawWorlds(Set<String> sha256)
+    : _extendedRawHashes = Set.unmodifiable(sha256);
+
+  final Set<String> _extendedRawHashes;
+
+  VrlzPackage decode(Uint8List bytes, {Uri? source}) => VrlzPackage.decode(
+    bytes,
+    source: source,
+    allowExtendedRawVrlw:
+        _extendedRawHashes.isNotEmpty &&
+        bytes.length <= VrlzWorldBundle.maxBytes &&
+        VrlzWorldBundle.hasRawVrlwMagic(bytes) &&
+        _extendedRawHashes.contains(crypto.sha256.convert(bytes).toString()),
+  );
+}
 
 /// Validated VRLZ content for an explicitly supported host runtime.
 ///
@@ -100,14 +123,14 @@ final class VrlzPackage {
       worldBundle!.manifest.id;
   String get title =>
       sceneBundle?.manifest.title ??
-      builtinManifest?.title ??
+      builtinManifest?.displayTitle ??
       nesBundle?.manifest.title ??
       retroBundle?.manifest.title ??
       webGameManifest?.title ??
       worldBundle!.manifest.title;
   String get description =>
       sceneBundle?.manifest.description ??
-      builtinManifest?.description ??
+      builtinManifest?.displayDescription ??
       nesBundle?.manifest.description ??
       retroBundle?.manifest.description ??
       webGameManifest?.description ??
@@ -165,11 +188,12 @@ final class VrlzPackage {
         license: manifest.license,
       );
     }
+    final manifest = builtinManifest!;
     return encodeBuiltin(
-      id: id,
-      title: title,
-      description: description,
-      demoId: demoId!,
+      id: manifest.id,
+      title: manifest.title,
+      description: manifest.description,
+      demoId: manifest.demoId,
     );
   }
 

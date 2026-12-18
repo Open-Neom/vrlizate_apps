@@ -30,7 +30,8 @@ Future<void> packWorlds(List<String> arguments) async {
       '  }\n\n'
       'Each world "source" is resolved relative to INPUT.worlds.json and may be\n'
       'either a compiled .vrlw binary or an editable .vrlw.json source.\n'
-      'Output must end with .vrlz and will not be overwritten unless --force is set.',
+      'Output must end with .vrlz and will not be overwritten unless --force is set.\n'
+      'The SDK catalog build (tool/index_vrlz.dart) shares matching resources automatically.',
     );
     if (arguments.isEmpty) exitCode = 64;
     return;
@@ -52,9 +53,7 @@ Future<void> packWorlds(List<String> arguments) async {
       }
     }
     if (positional.length != 2) {
-      throw const FormatException(
-        'Provide INPUT.worlds.json and OUTPUT.vrlz.',
-      );
+      throw const FormatException('Provide INPUT.worlds.json and OUTPUT.vrlz.');
     }
 
     final inputFile = File(positional[0]);
@@ -108,6 +107,8 @@ Future<void> packWorlds(List<String> arguments) async {
     final baseDir = inputFile.parent;
     final manifestWorlds = <Map<String, dynamic>>[];
     final worldFiles = <String, Uint8List>{};
+    final resourceHashes = <String>{};
+    var references = 0;
 
     for (final rawWorld in rawWorlds) {
       if (rawWorld is! Map<String, dynamic>) {
@@ -145,9 +146,7 @@ Future<void> packWorlds(List<String> arguments) async {
         vrlwBytes.sublist(0, VrlwBundleCodec.headerSize),
       );
       if (header.totalLength != vrlwBytes.length) {
-        throw FormatException(
-          'World "$alias" has invalid VRLW total length.',
-        );
+        throw FormatException('World "$alias" has invalid VRLW total length.');
       }
       final index = VrlwBundleCodec.parseIndex(
         header,
@@ -158,6 +157,8 @@ Future<void> packWorlds(List<String> arguments) async {
         throw FormatException('Duplicate world alias "$alias".');
       }
       worldFiles[fileName] = vrlwBytes;
+      references += index.resources.length;
+      resourceHashes.addAll(index.resources.map((resource) => resource.sha256));
       manifestWorlds.add(<String, dynamic>{
         'alias': alias,
         'id': index.id,
@@ -191,6 +192,10 @@ Future<void> packWorlds(List<String> arguments) async {
     if (decoded.kind != VrlzPackageKind.worlds) {
       throw const FormatException('Packed archive did not decode as worlds.');
     }
+    // Verify the payload behind every embedded resource hash, including
+    // precompiled worlds supplied by other authors, before publishing bytes.
+    final bundle = decoded.worldBundle!;
+    bundle.inspectBudgetMetrics();
 
     await outputFile.parent.create(recursive: true);
     if (!force) {
@@ -199,7 +204,10 @@ Future<void> packWorlds(List<String> arguments) async {
     await outputFile.writeAsBytes(archiveBytes, flush: true);
 
     final archiveSha = sha256.convert(archiveBytes).toString();
-    final bundle = decoded.worldBundle!;
+    stdout.writeln(
+      '$references packed resource references, '
+      '${resourceHashes.length} unique SHA-256 fingerprints.',
+    );
     stdout.writeln(
       '${outputFile.path}: ${archiveBytes.length} bytes; '
       'validated VRLZ worlds (${bundle.manifest.worlds.length} worlds, '

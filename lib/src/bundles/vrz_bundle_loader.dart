@@ -7,6 +7,8 @@ import 'package:http/http.dart' as http;
 import '../catalog/vrlz_web_catalog.dart';
 import 'vrlw_http_source.dart' show isPrivateLanOrLoopbackHost;
 import 'vrlz_package.dart';
+import 'vrlz_shared_download.dart';
+import 'vrlz_web_game_cache.dart';
 import 'vrz_bundle.dart';
 
 /// Legacy scene-only transport. Use [VrlzPackageLoader] for all package kinds.
@@ -27,7 +29,8 @@ final class VrlzPackageLoader extends _BundleLoader<VrlzPackage> {
     super.maxDownloadBytes = VrlzPackage.maxBytes,
     super.maxRedirects = 3,
     super.allowPrivateLanHttp = false,
-  }) : super(decode: VrlzPackage.decode);
+    VrlzPackageDecoder decoder = const VrlzPackageDecoder(),
+  }) : super(decode: decoder.decode);
 }
 
 /// The same bounded/cancellable transport used by package and catalog loaders,
@@ -81,7 +84,11 @@ final class VrlzWebCatalogLoader extends _BundleLoader<VrlzWebCatalog> {
     super.maxDownloadBytes = VrlzWebCatalog.maxBytes,
     super.maxRedirects = 3,
     super.allowPrivateLanHttp = false,
-  }) : super(
+    VrlzPackageDecoder decoder = const VrlzPackageDecoder(),
+    FutureOr<VrlzWebGameCache> Function()? openWorldCache,
+  }) : _openWorldCache = openWorldCache,
+       _decoder = decoder,
+       super(
          maxAllowedDownloadBytes: VrlzWebCatalog.maxBytes,
          accept: 'application/json',
          decode: (bytes, {source}) => VrlzWebCatalog.decode(
@@ -91,26 +98,88 @@ final class VrlzWebCatalogLoader extends _BundleLoader<VrlzWebCatalog> {
          ),
        );
 
-  Future<VrlzPackage> loadPackage(VrlzWebCatalogEntry entry) => _load(
-    entry.url,
-    maxBytes: VrlzPackage.maxBytes,
-    accept: _packageAccept,
-    decode: (bytes, {source}) {
+  final VrlzPackageDecoder _decoder;
+
+  static final _memoryCache = VrlzWebGameMemoryCache();
+  final FutureOr<VrlzWebGameCache> Function()? _openWorldCache;
+  late final Future<VrlzSharedDownload> _shared = _openShared();
+
+  Future<VrlzSharedDownload> _openShared() async {
+    try {
+      return VrlzSharedDownload(
+        cache: await _openWorldCache?.call() ?? _memoryCache,
+      );
+    } on Exception {
+      return VrlzSharedDownload(cache: _memoryCache);
+    }
+  }
+
+  Future<VrlzPackage> loadPackage(VrlzWebCatalogEntry entry) async {
+    if (_closed) throw StateError('VRLZ loader is closed.');
+    _validateUri(entry.url);
+    VrlzPackage decode(Uint8List bytes, {Uri? source}) {
       if (crypto.sha256.convert(bytes).toString() != entry.sha256) {
         throw const FormatException(
           'VRLZ package does not match the catalog SHA-256.',
         );
       }
-      final package = VrlzPackage.decode(bytes, source: source);
+      final package = _decoder.decode(bytes, source: source);
       if (package.id != entry.id) {
         throw const FormatException(
           'VRLZ package id does not match the catalog.',
         );
       }
       return package;
-    },
-  );
+    }
+
+    final clock = Stopwatch()..start();
+    Duration remaining() {
+      if (_closed) throw StateError('VRLZ loader is closed.');
+      final left = timeout - clock.elapsed;
+      if (left <= Duration.zero) {
+        throw TimeoutException('VRLZ package exceeded its deadline.', timeout);
+      }
+      return left;
+    }
+
+    if (entry.url.query.startsWith('vrshare=')) {
+      _validateUri(entry.catalog);
+      try {
+        final shared = await _shared.timeout(remaining());
+        final bytes = await shared
+            .load(
+              entry.url,
+              catalog: entry.catalog,
+              originalSha256: entry.sha256,
+              maxBytes: VrlzPackage.maxBytes,
+              fetch: (uri, limit) => _load(
+                uri,
+                maxBytes: limit,
+                accept: _packageAccept,
+                decode: (bytes, {source}) => bytes,
+                sharedObject: true,
+                deadline: remaining(),
+              ),
+            )
+            .timeout(remaining());
+        remaining();
+        if (bytes != null) return decode(bytes, source: entry.url);
+      } on _ObjectMissing {
+        // A rollout may have removed old objects. Integrity errors never
+        // trigger a downgrade. The complete file still needs the pinned hash.
+      }
+    }
+    return _load(
+      entry.url,
+      maxBytes: VrlzPackage.maxBytes,
+      accept: _packageAccept,
+      decode: decode,
+      deadline: remaining(),
+    );
+  }
 }
+
+final class _ObjectMissing implements Exception {}
 
 const _packageAccept = 'application/zip, application/octet-stream';
 const _isBrowser = bool.fromEnvironment('dart.library.js_interop');
@@ -163,12 +232,14 @@ class _BundleLoader<T> {
     required int maxBytes,
     required String accept,
     required R Function(Uint8List, {Uri? source}) decode,
+    bool sharedObject = false,
+    Duration? deadline,
   }) async {
     if (_closed) throw StateError('VRLZ loader is closed.');
     _validateUri(uri);
     final operation = _Download();
     _active.add(operation);
-    final timer = Timer(timeout, () {
+    final timer = Timer(deadline ?? timeout, () {
       operation.cancel(
         TimeoutException('VRLZ download exceeded its deadline.', timeout),
       );
@@ -201,6 +272,7 @@ class _BundleLoader<T> {
           final location = response.headers['location'];
           if (location == null ||
               location.isEmpty ||
+              sharedObject ||
               redirects >= maxRedirects) {
             throw const FormatException(
               'Missing redirect location or too many VRLZ redirects.',
@@ -230,6 +302,10 @@ class _BundleLoader<T> {
         if (response.statusCode != 200 ||
             (declaredLength != null && declaredLength > maxBytes)) {
           await operation.wait(response.stream.listen((_) {}).cancel());
+          if (sharedObject &&
+              (response.statusCode == 404 || response.statusCode == 410)) {
+            throw _ObjectMissing();
+          }
           throw FormatException(
             'VRLZ download rejected: HTTP ${response.statusCode} or excessive Content-Length.',
           );

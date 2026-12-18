@@ -13,10 +13,30 @@ import '../bundles/vrlw_texture_policy.dart';
 import 'vrlw_resident_changes.dart';
 import 'vrlw_lod_selector.dart';
 import 'vrlw_motion_runtime.dart';
+import 'vrlw_static_instances.dart';
 import 'vrlw_static_part_pool.dart';
 import 'vrlw_skybox.dart';
 import 'vrlw_world_activity.dart';
 import 'vrlw_day_night.dart';
+
+/// Match the surface, excluding the exact world namespace. Otherwise a world
+/// named "oasis" animates even dry ground and "dock" suppresses real water.
+/// Keep local qualifiers such as water.rim and unscoped third-party IDs.
+bool isVrlwWaterSurface({
+  required String worldId,
+  required String prototypeId,
+  String? nodeName,
+  String? materialName,
+}) {
+  final prefix = '$worldId.';
+  return VrWaterSurfaceClassifier.isWaterSurface(
+    prototypeId: prototypeId.startsWith(prefix)
+        ? prototypeId.substring(prefix.length)
+        : prototypeId,
+    nodeName: nodeName,
+    materialName: materialName,
+  );
+}
 
 /// GPU projection of a prepared portable world. The caller validates GLB data
 /// with the Apps profile before passing resources here, and owns the reader.
@@ -377,7 +397,8 @@ class VrlwSceneAdapter {
                 normal == null &&
                 material is fs.PhysicallyBasedMaterial &&
                 material.normalTexture == null &&
-                VrWaterSurfaceClassifier.isWaterSurface(
+                isVrlwWaterSurface(
+                  worldId: reader.index.id,
                   prototypeId: binding.prototypeId,
                   nodeName: node.name,
                   materialName: material.name,
@@ -685,9 +706,13 @@ class VrlwSceneAdapter {
     }
     for (final entry in _parts.entries) {
       if (!rebuildAll && !changedPrototypes.contains(entry.key)) continue;
-      // A static batch can serve multiple levels. Clear its retained instances
-      // once, and avoid advancing its mesh revision if it is already empty.
+      // A primitive can serve several LODs. Reconcile it once across all
+      // levels. Moving parts still rebuild the motion runtime's slot indices.
       for (final part in entry.value.batches) {
+        if (part.staticInstances case final instances?) {
+          instances.begin();
+          continue;
+        }
         part.trackedTransforms.clear();
         if (part.mesh.instanceCount > 0) {
           part.mesh.clearInstances();
@@ -699,25 +724,30 @@ class VrlwSceneAdapter {
         continue;
       }
       final pose = entity.transform;
-      final transform =
-          vm.Matrix4.translationValues(
-              pose.position.x,
-              pose.position.y,
-              pose.position.z,
-            )
-            ..rotateY(pose.yawRadians)
-            ..scaleByDouble(pose.scale, pose.scale, pose.scale, 1);
+      vm.Matrix4? transform;
       final level = debugForceHighestLod ? 0 : _lod.levelFor(entity.id);
       for (final part in _parts[entity.prototypeId]!.levels[level]) {
+        final instances = part.staticInstances;
+        if (instances != null && instances.retain(pose)) continue;
+        transform ??=
+            vm.Matrix4.translationValues(
+                pose.position.x,
+                pose.position.y,
+                pose.position.z,
+              )
+              ..rotateY(pose.yawRadians)
+              ..scaleByDouble(pose.scale, pose.scale, pose.scale, 1);
         final motion = part.motion;
         final actual = motion == null
             ? transform.multiplied(part.transform)
             : transform
                   .multiplied(activity.delta(motion.id))
                   .multiplied(part.transform);
-        final slot = part.mesh.addInstance(actual);
-        part.trackedTransforms.add(actual.clone());
-        if (motion != null) {
+        if (motion == null) {
+          instances!.write(pose, actual);
+        } else {
+          final slot = part.mesh.addInstance(actual);
+          part.trackedTransforms.add(actual);
           final path = activity.pathFor(motion.id);
           final center = path?.boundsCenter ?? vm.Vector3.array(motion.pivot);
           _motionRuntime.add(
@@ -740,6 +770,7 @@ class VrlwSceneAdapter {
     for (final entry in _parts.entries) {
       if (!rebuildAll && !changedPrototypes.contains(entry.key)) continue;
       for (final part in entry.value.batches) {
+        part.staticInstances?.finish();
         part.node.visible = part.mesh.instanceCount > 0;
       }
     }
@@ -1085,6 +1116,9 @@ class _Part {
   final int triangles;
   final VrlwMotionSpec? motion;
   final List<vm.Matrix4> trackedTransforms = <vm.Matrix4>[];
+  late final VrlwStaticInstances? staticInstances = motion == null
+      ? VrlwStaticInstances(mesh, trackedTransforms)
+      : null;
   VrlwMotionBatch? motionBatch;
 }
 

@@ -125,6 +125,22 @@ normaliza `<base href="/">` a `./` en esa copia **antes** del hash, conserva el
 build original y publica localmente el índice solo después de validar. Rechaza
 symlinks y destinos existentes. No sube nada a hosting.
 
+El empaquetador guarda por defecto **una copia de cada contenido idéntico**
+en `--content-output/<sha256>.chunk`. El índice incluye
+`"contentLayout":"sha256"`. Publica el contenido de esa carpeta en la dirección
+de `--content-base-url`. Si una textura se llama `playa/arena.png` y también
+`dunas/suelo.png`, ambas rutas permanecen disponibles en la aplicación, aunque
+apunten al mismo objeto. Sólo se comparten bytes idénticos. Cada archivo lógico
+retiene su MIME, permisos de acceso del juego y unidad de carga.
+Los límites de archivos y bytes se siguen calculando sobre las entradas lógicas.
+
+El SDK resuelve las solicitudes del navegador con `manifest.urlFor(file)`.
+Para verificar una entrega en disco, usa `manifest.contentPathFor(file)`.
+Un servidor de archivos que abre directamente `index.html`, una herramienta
+que busca recursos por ruta original o un visor anterior requieren generar
+la entrega con `--legacy-layout`. Esta opción mantiene archivos por ruta y omite
+el campo `contentLayout`. Las entregas clásicas existentes siguen funcionando.
+
 Por defecto agrupa entrada y JS/WASM/CSS raíz en `startup`, y el resto en
 `resources` solicitado bajo demanda. Para niveles reales, `--units-json FILE`
 acepta una lista de `{id, startup, paths}` que debe cubrir todos los archivos
@@ -148,3 +164,62 @@ conservan sus bytes. Nombres desconocidos, duplicados, valores no lista o más d
 tres entradas son inválidos. El empaquetador acepta una lista JSON mediante
 `--requirements-json FILE`; ningún nombre de archivo ni heurística de motor
 añade requisitos implícitamente. Este perfil permanece en formato v1 beta.
+
+## Publicar recursos compartidos entre creadores
+
+Cada creador entrega el índice y la carpeta que generó `pack_webgame.dart`.
+La optimización predeterminada de cada juego evita copias dentro de su carpeta.
+Para compartir el almacenamiento entre juegos de distintos autores, el editor
+reúne entre 1 y 128 pares de entradas en el paso de distribución. Se admiten
+tanto índices clásicos como las nuevas entregas con objetos SHA-256 en el
+mismo lote. Los creadores pueden usar nombres y estructuras distintas.
+La herramienta siguiente comprueba los bytes de **cada** copia antes de
+agruparlas. Tampoco necesita ejecutar los juegos ni acceder a Internet.
+
+```sh
+dart --packages=.dart_tool/package_config.json tool/share_webgames.dart \
+  --base-url https://cdn.example.org/webgames/ --dry-run \
+  /juegos/a.vrlz /juegos/a-content /juegos/b.vrlz /juegos/b-content
+
+dart --packages=.dart_tool/package_config.json tool/share_webgames.dart \
+  --base-url https://cdn.example.org/webgames/ --out /staging/nueva-entrega \
+  /juegos/a.vrlz /juegos/a-content /juegos/b.vrlz /juegos/b-content
+```
+
+El primer comando comprueba el lote y devuelve tamaños de contenido, cantidad
+de referencias y objetos únicos, bytes evitados y huella del catálogo. Excluye
+índices, archivos fuente y compresión HTTP. Para una auditoría local de un lote
+de desarrollo con fuentes en loopback se puede usar la misma base de loopback
+solo con `--dry-run`. El segundo comando requiere HTTPS, URL terminada en `/`,
+destino nuevo y árboles locales estables bajo control del editor. No publica
+en la red. Rechaza IDs repetidos, enlaces simbólicos dentro del contenido,
+referencias incompletas y archivos alterados, incluidos los duplicados.
+
+| Ruta de salida bajo la base | Contenido |
+|---|---|
+| `objects/<sha256>.chunk` | Una copia por secuencia de bytes, aunque cambien la ruta de origen o el tipo MIME |
+| `packages/<sha256-del-índice>.vrlz` | Un índice por juego con sus rutas de navegador, unidades, controles, requisitos y avisos originales |
+| `catalog.json` | Catálogo v1 con las huellas de los nuevos índices, ordenado por ID |
+
+El índice de entrega declara `"contentLayout":"sha256"` y dirige
+`contentBaseUrl` a `objects/`. En este modo `manifest.urlFor(file)` usa la
+huella validada y el sufijo `.chunk`. En los índices clásicos se omite el
+campo y se mantiene el esquema por ruta. Los visores antiguos con validación
+estricta necesitan el catálogo clásico hasta recibir el SDK actualizado.
+
+El CDN puede servir cada objeto como `application/octet-stream`. El host
+devuelve al navegador el MIME y la ruta lógica del archivo declarado en cada
+índice, después de validar su tamaño y huella. Para aprovechar la caché entre
+juegos, proporcionar a los cargadores la misma carpeta privada de contenido.
+El host debe seguir aislando partidas y permisos por origen del catálogo e
+identidad del juego. La coincidencia de una huella solo permite reutilizar
+bytes. El editor debe comprobar la titularidad de cada ID entre revisiones,
+los permisos de distribución y la disponibilidad de cada `sourceArchiveUrl`.
+El proceso conserva esos enlaces y no copia ni publica fuentes.
+
+Si un juego cambia un archivo, se genera un objeto nuevo solo para los bytes
+diferentes. Para ampliar el catálogo, procesar de nuevo todos los juegos
+activos. También se admiten índices ya agrupados con su directorio `objects/`
+como entrada. Conservar la misma base HTTPS, subir primero los objetos e
+índices nuevos y publicar el catálogo al final. Mantener los objetos que
+sigan referenciados por ediciones aún en uso.

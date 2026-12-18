@@ -74,7 +74,7 @@ final class VrlzWebCatalog {
       if (!ids.add(id) || !urls.add(urlKey)) {
         throw const FormatException('Duplicate VRLZ catalog id or URL.');
       }
-      entries.add(VrlzWebCatalogEntry._(id, title, url, hash));
+      entries.add(VrlzWebCatalogEntry._(id, title, url, hash, source));
     }
     return VrlzWebCatalog._(source, entries);
   }
@@ -82,11 +82,20 @@ final class VrlzWebCatalog {
 
 /// Index metadata is a hint; downloaded bytes must match [sha256] and [id].
 final class VrlzWebCatalogEntry {
-  const VrlzWebCatalogEntry._(this.id, this.title, this.url, this.sha256);
+  const VrlzWebCatalogEntry._(
+    this.id,
+    this.title,
+    this.url,
+    this.sha256,
+    this.catalog,
+  );
 
   final String id;
   final String title;
   final Uri url;
+
+  /// Final URL of the index after redirects, used to resolve shared objects.
+  final Uri catalog;
   final String sha256;
 }
 

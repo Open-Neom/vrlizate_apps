@@ -8,6 +8,7 @@ final class VrlzWebGameManifest {
     required this.revision,
     required this.entrypoint,
     required this.contentBaseUrl,
+    required this.contentAddressed,
     required this.controllerProfile,
     required this.controls,
     required this.license,
@@ -74,6 +75,10 @@ final class VrlzWebGameManifest {
   final String id, title, description, revision, entrypoint, controllerProfile;
   final String license, assetNotice;
   final Uri contentBaseUrl, sourceUrl, licenseUrl, sourceArchiveUrl;
+
+  /// Shared builds resolve immutable bytes by SHA-256. Browser paths, MIME
+  /// types, game IDs and storage origins remain specific to each manifest.
+  final bool contentAddressed;
   final Map<String, String> controls;
   final List<VrlzWebGameUnit> units;
   final List<VrlzWebGameFile> files;
@@ -104,7 +109,13 @@ final class VrlzWebGameManifest {
     (unit) => unit.id == id,
     orElse: () => throw const FormatException('Unknown web build unit.'),
   );
-  Uri urlFor(VrlzWebGameFile file) => contentBaseUrl.resolve(file.path);
+
+  /// Physical path below [contentBaseUrl], independent of the browser URL.
+  String contentPathFor(VrlzWebGameFile file) =>
+      contentAddressed ? '${file.sha256}.chunk' : file.path;
+
+  Uri urlFor(VrlzWebGameFile file) =>
+      contentBaseUrl.resolve(contentPathFor(file));
 
   factory VrlzWebGameManifest.fromJson(Map<String, Object?> json) {
     _keys(json, const {
@@ -117,6 +128,7 @@ final class VrlzWebGameManifest {
       'revision',
       'entrypoint',
       'contentBaseUrl',
+      'contentLayout',
       'controllerProfile',
       'controls',
       'license',
@@ -152,6 +164,10 @@ final class VrlzWebGameManifest {
       _fail('Entrypoint must be declared HTML.');
     }
     final base = _url(json['contentBaseUrl'], local: true);
+    if (json.containsKey('contentLayout') &&
+        json['contentLayout'] != 'sha256') {
+      _fail('Unsupported webgame content layout.');
+    }
     final sourceArchive = _url(
       json['sourceArchiveUrl'],
       local: base.scheme == 'http',
@@ -319,6 +335,7 @@ final class VrlzWebGameManifest {
       revision: revision,
       entrypoint: entrypoint,
       contentBaseUrl: base,
+      contentAddressed: json['contentLayout'] == 'sha256',
       controllerProfile: profile,
       controls: Map.unmodifiable(controls),
       license: _text(json['license'], 256),
@@ -346,6 +363,7 @@ final class VrlzWebGameManifest {
     'revision': revision,
     'entrypoint': entrypoint,
     'contentBaseUrl': '$contentBaseUrl',
+    if (contentAddressed) 'contentLayout': 'sha256',
     'controllerProfile': controllerProfile,
     'controls': controls,
     'license': license,

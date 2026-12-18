@@ -276,6 +276,45 @@ void main() {
     },
   );
 
+  test('an interrupted region refresh preserves the previous LOD bands', () {
+    final selector = VrlwLodSelector()
+      ..register(
+        'tree',
+        VrlwLodPolicy(
+          minDistancesMeters: const [0, 32],
+          bounds: policy().bounds,
+        ),
+      );
+    final tree = entity('a', scale: 2);
+    // Measure from the scaled face at x = 2, not the prototype's origin.
+    void sample(double distance) =>
+        selector.update(VrWorldPosition(2 + distance, 1, 0), .1, force: true);
+
+    selector.replaceEntities([tree]);
+    sample(32);
+    expect(selector.levelFor('a'), 1);
+
+    Iterable<VrWorldEntity> interrupted() sync* {
+      yield entity('b');
+      throw StateError('Region unavailable');
+    }
+
+    expect(() => selector.replaceEntities(interrupted()), throwsStateError);
+    expect(selector.trackedEntityCount, 1);
+    sample(30);
+    expect(selector.levelFor('a'), 1);
+    sample(29.99);
+    expect(selector.levelFor('a'), 0);
+
+    selector.replaceEntities([tree, entity('b')]);
+    sample(33.99);
+    expect(selector.levelFor('a'), 0);
+    expect(selector.levelFor('b'), 1);
+    sample(34);
+    expect(selector.levelFor('a'), 1);
+    expect(selector.changedPrototypeIds, {'tree'});
+  });
+
   test('refresh snapshots each band before a reentrant iterator update', () {
     final selector = VrlwLodSelector()..register('tree', policy());
     final a = entity('a'), b = entity('b');
