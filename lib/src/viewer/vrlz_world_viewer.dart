@@ -24,6 +24,7 @@ import 'vrlz_expedition_task.dart';
 import 'vrlz_world_change_policy.dart';
 import 'vrlz_world_change_overlay.dart';
 import 'vrlz_world_keyboard.dart';
+import 'vrlz_world_viewer_controller.dart';
 
 /// SDK-owned interpreter for validated local-world data, never downloaded code.
 /// A host supplies durable storage and may provide controller events through
@@ -119,22 +120,29 @@ class _WorldPlayer extends StatefulWidget {
 
 class _WorldPlayerState extends State<_WorldPlayer>
     with WidgetsBindingObserver {
+  late final String _controllerTag =
+      'vrlz_world_viewer_${identityHashCode(this)}';
+  late final VrlzWorldViewerController _ui = Sint.put(
+    VrlzWorldViewerController(),
+    tag: _controllerTag,
+  );
   final _rig = StereoHeadRig(eyeCenter: vm.Vector3(0, 1.6, 0));
   late final VrlzWorldSession _session = VrlzWorldSession(widget.bundle);
   VrlzPreparedWorld? _prepared;
-  VrlwSceneAdapter? _adapter;
+  VrlwSceneAdapter? get _adapter => _ui.adapter.peek;
   VrlwWorldAudio? _audio;
   final _activities = <String, VrlwWorldActivity>{};
   final _indicators = <String, fs.PhysicallyBasedMaterial>{};
   VrlwWorldActivity? get _activity => _adapter?.activity;
   VrInputArbiter? _arbiter;
   Timer? _autosave;
-  Object? _error;
-  String? _saveError;
+  Object? get _error => _ui.error.peek;
+  String? get _saveError => _ui.saveError.peek;
   String? _lastSnapshot;
   int _generation = 0;
   int _navigationEpoch = 0;
-  bool _loading = true, _exiting = false, _canPop = false, _active = true;
+  bool get _loading => _ui.loading.peek;
+  bool _exiting = false, _active = true;
   bool _portalsArmed = true, _sessionReady = false, _routeTicking = true;
   final _lastValidPosition = vm.Vector3.zero();
   vm.Vector3? _arrivalForward;
@@ -144,7 +152,7 @@ class _WorldPlayerState extends State<_WorldPlayer>
   fs.Node? _passportRoot, _objectiveRoot, _totemRoot, _sideRouteRoot;
   vm.Vector3? _totemPosition;
   int _passportEpoch = 0, _objectiveEpoch = 0, _passportPage = 0;
-  bool _passportOpen = false;
+  bool get _passportOpen => _ui.passportOpen.peek;
   bool _passportBuilding = false, _passportQueued = false;
   vm.Vector3? _passportEye, _passportForward;
   String? _expeditionStamp;
@@ -312,10 +320,7 @@ class _WorldPlayerState extends State<_WorldPlayer>
       await _openWorld();
     } catch (error) {
       if (mounted) {
-        setState(() {
-          _error = error;
-          _loading = false;
-        });
+        _ui.setLoadFailed(error);
       }
     }
   }
@@ -349,18 +354,17 @@ class _WorldPlayerState extends State<_WorldPlayer>
       if (saved.poseError != null) throw saved.poseError!;
       if (!saved.saved) {
         if (mounted) {
-          setState(
-            () => _saveError =
-                widget.expedition?.saveError ??
+          _ui.setSaveError(
+            widget.expedition?.saveError ??
                 'No se pudo guardar el pasaporte.',
           );
         }
         return false;
       }
-      if (mounted && _saveError != null) setState(() => _saveError = null);
+      if (mounted && _saveError != null) _ui.setSaveError(null);
       return true;
     } catch (error) {
-      if (mounted) setState(() => _saveError = 'No se pudo guardar: $error');
+      if (mounted) _ui.setSaveError('No se pudo guardar: $error');
       return false;
     }
   }
@@ -378,7 +382,7 @@ class _WorldPlayerState extends State<_WorldPlayer>
     if (!current()) return;
     _indicators.clear();
     _adapter?.dispose();
-    _adapter = null;
+    _ui.clearAdapter();
     final previous = _prepared;
     _prepared = null;
     await previous?.reader.close();
@@ -476,13 +480,9 @@ class _WorldPlayerState extends State<_WorldPlayer>
       _arrivalForward = _portalsArmed ? null : _rig.forward.clone();
       adapter.update(_rig.eyeCenter, 0);
       adapter.scene.onError = (error) => _failAfterFrame(error, generation);
-      setState(() {
-        _prepared = prepared;
-        _adapter = adapter;
-        _audio = audio;
-        _loading = false;
-        _error = null;
-      });
+      _prepared = prepared;
+      _audio = audio;
+      _ui.setWorldLoaded(loadedAdapter: adapter, worldGeneration: generation);
       audio?.setActive(_active);
       if (timer != null) {
         final sceneUs = timer.elapsedMicroseconds;
@@ -500,10 +500,7 @@ class _WorldPlayerState extends State<_WorldPlayer>
       adapter?.dispose();
       await prepared?.reader.close();
       if (current()) {
-        setState(() {
-          _loading = false;
-          _error = error;
-        });
+        _ui.setLoadFailed(error);
       }
     }
   }
@@ -681,9 +678,8 @@ class _WorldPlayerState extends State<_WorldPlayer>
         final report = current();
         final discarded = _worldChangeBuild.discard(epoch);
         if (report) {
-          setState(
-            () => _saveError =
-                'No se pudo mostrar la intervención. El historial sigue disponible con X.',
+          _ui.setSaveError(
+            'No se pudo mostrar la intervención. El historial sigue disponible con X.',
           );
         } else if (discarded) {
           _refreshWorldChange();
@@ -760,9 +756,8 @@ class _WorldPlayerState extends State<_WorldPlayer>
       }
     } catch (_) {
       if (current()) {
-        setState(
-          () => _saveError =
-              'No se pudo mostrar el objetivo. El pasaporte sigue disponible con X.',
+        _ui.setSaveError(
+          'No se pudo mostrar el objetivo. El pasaporte sigue disponible con X.',
         );
       }
     }
@@ -804,7 +799,7 @@ class _WorldPlayerState extends State<_WorldPlayer>
         ? presentation.discoveryPage(discoveryMissionId)
         : 0;
     if (_passportPage < 0) _passportPage = 0;
-    setState(() => _passportOpen = true);
+    _ui.setPassportOpen(true);
     unawaited(_rebuildPassport());
   }
 
@@ -823,7 +818,7 @@ class _WorldPlayerState extends State<_WorldPlayer>
     _passportButtons.clear();
     _passportPrefix = const [];
     _inspectionChangeId = null;
-    setState(() => _passportOpen = false);
+    _ui.setPassportOpen(false);
   }
 
   Future<void> _rebuildPassport() async {
@@ -891,9 +886,7 @@ class _WorldPlayerState extends State<_WorldPlayer>
     } catch (_) {
       if (current()) {
         _closePassport();
-        setState(
-          () => _saveError = 'No se pudo abrir el pasaporte. Reintenta con X.',
-        );
+        _ui.setSaveError('No se pudo abrir el pasaporte. Reintenta con X.');
       }
     } finally {
       _passportBuilding = false;
@@ -906,7 +899,7 @@ class _WorldPlayerState extends State<_WorldPlayer>
     }
   }
 
-  void _removeExpeditionUi() {
+  void _removeExpeditionUi({bool disposing = false}) {
     _clearWorldChange();
     _passportPrefix = const [];
     _inspectionChangeId = null;
@@ -922,7 +915,7 @@ class _WorldPlayerState extends State<_WorldPlayer>
     }
     _passportRoot = _objectiveRoot = _totemRoot = _sideRouteRoot = null;
     _totemPosition = _passportEye = _passportForward = null;
-    _passportOpen = false;
+    if (!disposing) _ui.setPassportOpen(false);
     _giverDialogue = false;
     _dialogueMissionId = null;
     _passportActions.clear();
@@ -1381,25 +1374,23 @@ class _WorldPlayerState extends State<_WorldPlayer>
     // Start before hiding the world: pose capture runs inside the save barrier.
     final saving = _save();
     _audio?.setActive(false);
-    setState(() {
-      _loading = true;
-    });
+    _ui.setLoading(true);
     final saved = await saving;
     if (!current()) {
       if (mounted && generation == _generation) {
-        setState(() => _loading = false);
+        _ui.setLoading(false);
         _onExpeditionChanged(force: true);
       }
       return;
     }
     if (!saved) {
-      setState(() => _loading = false);
+      _ui.setLoading(false);
       _audio?.setActive(_active);
       _onExpeditionChanged(force: true);
       return;
     }
     if (!_session.enterPortal(portal.id)) {
-      setState(() => _loading = false);
+      _ui.setLoading(false);
       _audio?.setActive(_active);
       _onExpeditionChanged(force: true);
       return;
@@ -1466,19 +1457,17 @@ class _WorldPlayerState extends State<_WorldPlayer>
     final saving = _save();
     _closePassport();
     _audio?.setActive(false);
-    setState(() {
-      _loading = true;
-    });
+    _ui.setLoading(true);
     final saved = await saving;
     if (!current()) {
       if (mounted && generation == _generation) {
-        setState(() => _loading = false);
+        _ui.setLoading(false);
         _onExpeditionChanged(force: true);
       }
       return;
     }
     if (!saved) {
-      setState(() => _loading = false);
+      _ui.setLoading(false);
       _audio?.setActive(_active);
       _onExpeditionChanged(force: true);
       return;
@@ -1490,10 +1479,9 @@ class _WorldPlayerState extends State<_WorldPlayer>
               ignoredRoot: _worldChangeOverlay?.accessRoot,
             )) ||
         !_session.selectWorld(destination)) {
-      setState(() {
-        _loading = false;
-        _saveError = 'Este destino no está disponible en la experiencia.';
-      });
+      _ui.cancelTravel(
+        message: 'Este destino no está disponible en la experiencia.',
+      );
       _audio?.setActive(_active);
       _onExpeditionChanged(force: true);
       return;
@@ -1506,7 +1494,7 @@ class _WorldPlayerState extends State<_WorldPlayer>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && generation == _generation && _error == null) {
         _audio?.setActive(false);
-        setState(() => _error = error);
+        _ui.setError(error);
       }
     });
   }
@@ -1572,8 +1560,8 @@ class _WorldPlayerState extends State<_WorldPlayer>
       return;
     }
     if (!mounted) return;
-    setState(() => _canPop = true);
-    // PopScope must rebuild before a normal Navigator pop is permitted.
+    _ui.setCanPop(true);
+    // PopScope must rebuild before a normal route pop is permitted.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (widget.onExit != null) {
@@ -1590,7 +1578,7 @@ class _WorldPlayerState extends State<_WorldPlayer>
     widget.expedition?.removeListener(_onExpeditionChanged);
     unawaited(_save());
     _generation++;
-    _removeExpeditionUi();
+    _removeExpeditionUi(disposing: true);
     _autosave?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _arbiter?.removeListener(_onInput);
@@ -1598,16 +1586,13 @@ class _WorldPlayerState extends State<_WorldPlayer>
     unawaited(_audio?.dispose());
     _adapter?.dispose();
     unawaited(_prepared?.reader.close());
+    Sint.delete<VrlzWorldViewerController>(tag: _controllerTag, force: true);
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: _canPop,
-    onPopInvokedWithResult: (didPop, _) {
-      if (!didPop) _back();
-    },
-    child: VrWorldNavigationScope(
+  Widget build(BuildContext context) {
+    final content = VrWorldNavigationScope(
       onHome: _back,
       child: Focus(
         autofocus: true,
@@ -1675,13 +1660,21 @@ class _WorldPlayerState extends State<_WorldPlayer>
           body: Stack(
             fit: StackFit.expand,
             children: [
-              if (!_loading && _error == null && _adapter != null)
-                StereoSceneView(
-                  key: ValueKey(_generation),
-                  scene: _adapter!.scene,
+              Obx(() {
+                final loading = _ui.loading.value;
+                final error = _ui.error.value;
+                final adapter = _ui.adapter.value;
+                final passportOpen = _ui.passportOpen.value;
+                final generation = _ui.generation.value;
+                if (loading || error != null || adapter == null) {
+                  return const SizedBox.shrink();
+                }
+                return StereoSceneView(
+                  key: ValueKey(generation),
+                  scene: adapter.scene,
                   rig: _rig,
                   look: VrLook(
-                    exposure: _adapter!.reader.index.environment?.exposure ?? 1,
+                    exposure: adapter.reader.index.environment?.exposure ?? 1,
                     saturation: 1.05,
                     contrast: 1.06,
                     bloomIntensity: 0.22,
@@ -1697,20 +1690,27 @@ class _WorldPlayerState extends State<_WorldPlayer>
                   onTick: _tick,
                   gazeFilter: _canSelect,
                   onGazeSelect: _select,
-                  locomotionEnabled: !_passportOpen,
-                  lookInputEnabled: !_passportOpen,
+                  locomotionEnabled: !passportOpen,
+                  lookInputEnabled: !passportOpen,
                   showHomeControl: false,
-                ),
-              if (_loading) const Center(child: CircularProgressIndicator()),
-              if (_error != null)
-                Center(
+                );
+              }),
+              Obx(
+                () => _ui.loading.value
+                    ? const Center(child: CircularProgressIndicator())
+                    : const SizedBox.shrink(),
+              ),
+              Obx(() {
+                final error = _ui.error.value;
+                if (error == null) return const SizedBox.shrink();
+                return Center(
                   child: Padding(
                     padding: const EdgeInsets.all(24),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'No se pudo abrir este mundo.\n$_error',
+                          'No se pudo abrir este mundo.\n$error',
                           textAlign: TextAlign.center,
                           style: const TextStyle(color: Colors.white),
                         ),
@@ -1722,27 +1722,40 @@ class _WorldPlayerState extends State<_WorldPlayer>
                       ],
                     ),
                   ),
-                ),
-              if (_saveError != null)
-                Positioned(
-                  bottom: 16,
-                  left: 16,
-                  right: 16,
-                  child: Material(
+                );
+              }),
+              Positioned(
+                bottom: 16,
+                left: 16,
+                right: 16,
+                child: Obx(() {
+                  final saveError = _ui.saveError.value;
+                  if (saveError == null) return const SizedBox.shrink();
+                  return Material(
                     color: const Color(0xff512c26),
                     child: Padding(
                       padding: const EdgeInsets.all(12),
                       child: Text(
-                        _saveError!,
+                        saveError,
                         style: const TextStyle(color: Colors.white),
                       ),
                     ),
-                  ),
-                ),
+                  );
+                }),
+              ),
             ],
           ),
         ),
       ),
-    ),
-  );
+    );
+    return Obx(
+      () => PopScope(
+        canPop: _ui.canPop.value,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _back();
+        },
+        child: content,
+      ),
+    );
+  }
 }
